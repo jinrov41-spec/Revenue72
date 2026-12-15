@@ -1,8 +1,10 @@
 import {
+  REFERENCE_CATALOG,
   SAMPLE_DATASETS,
   TRIAL_MAX_ROWS,
   auditOrders,
   buildVendorStatements,
+  calcKrwAmounts,
   decodeFileBytes,
   parseDelimitedText,
   suggestColumnMapping,
@@ -10,41 +12,84 @@ import {
 } from './sandbox-core.mjs';
 
 const state = {
-  sourceLabel: SAMPLE_DATASETS.messy.label,
+  view: 'workspace', // 'dashboard' | 'workspace' | 'catalog' | 'history'
+  step: 3, // 1: import, 2: mapping, 3: review, 4: fulfillment, 5: publish
+  sourceLabel: '샘플 A · 오류연습.csv',
   headers: [],
   rawRows: [],
   mapping: { vendor: 0, item: 1, qty: 2, unitPrice: 3, vatMode: -1 },
   defaultVatMode: '별도',
+  filterStatus: 'all',
+  searchQuery: '',
+  confirmedFulfillment: false,
   overrides: {},
   activeVendor: ''
 };
 
 const els = {
+  navBtns: Array.from(document.querySelectorAll('[data-sb-view]')),
+  stepperBtns: Array.from(document.querySelectorAll('[data-sb-step]')),
+  viewPanels: Array.from(document.querySelectorAll('[data-sb-view-panel]')),
+  stepPanels: Array.from(document.querySelectorAll('[data-sb-step-panel]')),
+  stepperBar: document.getElementById('sb-stepper-bar'),
   sampleMessy: document.getElementById('sb-sample-messy'),
   sampleClean: document.getElementById('sb-sample-clean'),
+  step1Messy: document.getElementById('sb-step1-messy'),
+  step1Clean: document.getElementById('sb-step1-clean'),
   uploadBtn: document.getElementById('sb-upload-btn'),
+  step1UploadBtn: document.getElementById('sb-step1-upload-btn'),
   fileInput: document.getElementById('sb-file-input'),
-  pasteDetails: document.getElementById('sb-paste-details'),
   pasteText: document.getElementById('sb-paste-text'),
   applyPasteBtn: document.getElementById('sb-apply-paste'),
-  sourceBadge: document.getElementById('sb-source-badge'),
+  gotoStep2Btn: document.getElementById('sb-goto-step2'),
+  applyAndReviewBtn: document.getElementById('sb-apply-review-btn'),
+  openMappingFromReviewBtn: document.getElementById('sb-open-mapping-btn'),
+  gotoFulfillBtn: document.getElementById('sb-goto-fulfill-btn'),
+  backToReviewBtn: document.getElementById('sb-back-review-btn'),
+  confirmPublishBtn: document.getElementById('sb-confirm-publish-btn'),
+  fulfillCheck: document.getElementById('sb-fulfill-check'),
+  fulfillStatusPill: document.getElementById('sb-fulfill-status-pill'),
+  backToFulfillBtn: document.getElementById('sb-back-fulfill-btn'),
+  newWorkBtn: document.getElementById('sb-new-work-btn'),
+  headerSavePill: document.getElementById('sb-header-save-pill'),
   truncBanner: document.getElementById('sb-trunc-banner'),
+  // Step 2: Raw preview + Mapping
+  rawPreviewHead: document.getElementById('sb-raw-head'),
+  rawPreviewBody: document.getElementById('sb-raw-body'),
+  rawPreviewSummary: document.getElementById('sb-raw-summary'),
   mapVendor: document.getElementById('map-vendor'),
   mapItem: document.getElementById('map-item'),
   mapQty: document.getElementById('map-qty'),
   mapPrice: document.getElementById('map-price'),
   mapVat: document.getElementById('map-vat'),
   mapDefaultVat: document.getElementById('map-default-vat'),
-  kpiTotal: document.getElementById('sb-kpi-total'),
-  kpiOk: document.getElementById('sb-kpi-ok'),
-  kpiWarn: document.getElementById('sb-kpi-warn'),
-  kpiError: document.getElementById('sb-kpi-error'),
-  kpiAmount: document.getElementById('sb-kpi-amount'),
+  // Step 3: Review
+  pillBlocked: document.getElementById('sb-pill-error'),
+  pillWarn: document.getElementById('sb-pill-warn'),
+  pillOk: document.getElementById('sb-pill-ok'),
+  pillExcluded: document.getElementById('sb-pill-excluded'),
+  filterSelect: document.getElementById('sb-filter-status'),
+  searchInput: document.getElementById('sb-search-input'),
+  reviewFileMeta: document.getElementById('sb-review-file-meta'),
   reviewBody: document.getElementById('sb-review-body'),
+  reviewDlErrorsBtn: document.getElementById('sb-review-dl-errors'),
+  // Step 4: Fulfillment
+  ffSupply: document.getElementById('sb-ff-supply'),
+  ffVat: document.getElementById('sb-ff-vat'),
+  ffTotal: document.getElementById('sb-ff-total'),
+  ffVatSelect: document.getElementById('sb-ff-vat-select'),
+  ffBody: document.getElementById('sb-ff-body'),
+  // Step 5: Publish
   vendorTabs: document.getElementById('sb-vendor-tabs'),
   statementCard: document.getElementById('sb-statement-card'),
   dlClean: document.getElementById('sb-dl-clean'),
-  dlErrors: document.getElementById('sb-dl-errors')
+  dlErrors: document.getElementById('sb-dl-errors'),
+  // Other sidebar views
+  dashTotal: document.getElementById('sb-dash-total'),
+  dashOk: document.getElementById('sb-dash-ok'),
+  dashWarn: document.getElementById('sb-dash-warn'),
+  dashError: document.getElementById('sb-dash-error'),
+  catalogBody: document.getElementById('sb-catalog-body')
 };
 
 function fmtKrw(num) {
@@ -62,12 +107,13 @@ function populateSelect(selectEl, headers, selectedIdx, allowNone = false) {
   if (!selectEl) return;
   selectEl.replaceChildren();
   if (allowNone) {
-    const noneOpt = el('option', '', '(열 없음 · 기본 기준 사용)');
+    const noneOpt = el('option', '', '선택 안 함 (기본 기준)');
     noneOpt.value = '-1';
     selectEl.appendChild(noneOpt);
   }
   headers.forEach((h, idx) => {
-    const opt = el('option', '', `${idx + 1}열: ${h}`);
+    const colLetter = String.fromCharCode(65 + (idx % 26));
+    const opt = el('option', '', `${colLetter}열 · ${h}`);
     opt.value = String(idx);
     selectEl.appendChild(opt);
   });
@@ -81,9 +127,18 @@ function syncMappingSelects() {
   populateSelect(els.mapPrice, state.headers, state.mapping.unitPrice, false);
   populateSelect(els.mapVat, state.headers, state.mapping.vatMode, true);
   if (els.mapDefaultVat) els.mapDefaultVat.value = state.defaultVatMode;
+  if (els.ffVatSelect) els.ffVatSelect.value = state.defaultVatMode;
 }
 
-function loadDelimited(text, label, activeBtn = null) {
+function setViewAndStep(view, step = state.step) {
+  state.view = view;
+  if (view === 'workspace') {
+    state.step = step;
+  }
+  renderAll();
+}
+
+function loadDelimited(text, label, activeBtn = null, targetStep = 3) {
   const parsed = parseDelimitedText(text);
   state.sourceLabel = label;
   state.headers = parsed.headers;
@@ -91,12 +146,24 @@ function loadDelimited(text, label, activeBtn = null) {
   state.mapping = suggestColumnMapping(parsed.headers);
   state.overrides = {};
   state.activeVendor = '';
+  state.confirmedFulfillment = false;
+  state.filterStatus = 'all';
+  state.searchQuery = '';
+  if (els.filterSelect) els.filterSelect.value = 'all';
+  if (els.searchInput) els.searchInput.value = '';
+  if (els.fulfillCheck) els.fulfillCheck.checked = false;
 
   if (els.sampleMessy && els.sampleClean) {
     els.sampleMessy.classList.toggle('is-active', activeBtn === 'messy');
     els.sampleClean.classList.toggle('is-active', activeBtn === 'clean');
   }
+  if (els.step1Messy && els.step1Clean) {
+    els.step1Messy.classList.toggle('is-active', activeBtn === 'messy');
+    els.step1Clean.classList.toggle('is-active', activeBtn === 'clean');
+  }
 
+  state.view = 'workspace';
+  state.step = targetStep;
   syncMappingSelects();
   renderAll();
 }
@@ -113,54 +180,193 @@ function triggerCsvDownload(filename, csvContent) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+function renderRawPreview() {
+  if (!els.rawPreviewHead || !els.rawPreviewBody) return;
+  els.rawPreviewHead.replaceChildren();
+  els.rawPreviewBody.replaceChildren();
+
+  const htr = el('tr');
+  htr.appendChild(el('th', '', '원본 행'));
+  state.headers.forEach((_, idx) => {
+    const colLetter = String.fromCharCode(65 + (idx % 26));
+    htr.appendChild(el('th', '', `${colLetter}열`));
+  });
+  els.rawPreviewHead.appendChild(htr);
+
+  // Header row (highlighted blue like RC7 02-mapping.png)
+  const hdrRow = el('tr', 'od-raw-header-row');
+  hdrRow.appendChild(el('td', 'od-raw-num', '1 헤더'));
+  state.headers.forEach((h) => {
+    hdrRow.appendChild(el('td', '', h));
+  });
+  els.rawPreviewBody.appendChild(hdrRow);
+
+  const previewRows = state.rawRows.slice(0, 8);
+  previewRows.forEach((r, idx) => {
+    const tr = el('tr');
+    tr.appendChild(el('td', 'od-raw-num', String(idx + 2)));
+    for (let c = 0; c < state.headers.length; c += 1) {
+      tr.appendChild(el('td', '', r[c] || '—'));
+    }
+    els.rawPreviewBody.appendChild(tr);
+  });
+
+  if (els.rawPreviewSummary) {
+    els.rawPreviewSummary.textContent = `전체 ${state.rawRows.length + 1}행 · ${state.headers.length}열 · 무료 체험 상한 ${TRIAL_MAX_ROWS}행`;
+  }
+}
+
+function renderCatalog() {
+  if (!els.catalogBody) return;
+  els.catalogBody.replaceChildren();
+  Object.entries(REFERENCE_CATALOG).forEach(([name, price], idx) => {
+    const tr = el('tr');
+    tr.appendChild(el('td', '', `SKU-${String(idx + 1).padStart(3, '0')}`));
+    tr.appendChild(el('td', 'od-strong-cell', name));
+    tr.appendChild(el('td', 'num', fmtKrw(price)));
+    tr.appendChild(el('td', '', '부가세 별도 (±10% 이탈 시 경고)'));
+    els.catalogBody.appendChild(tr);
+  });
+}
+
 function renderAll() {
+  // Navigation & stepper visibility
+  els.navBtns.forEach((btn) => {
+    const isActive = btn.getAttribute('data-sb-view') === state.view;
+    btn.classList.toggle('is-active', isActive);
+  });
+  els.viewPanels.forEach((panel) => {
+    panel.hidden = panel.getAttribute('data-sb-view-panel') !== state.view;
+  });
+  if (els.stepperBar) {
+    els.stepperBar.hidden = state.view !== 'workspace';
+  }
+  els.stepperBtns.forEach((btn) => {
+    const stepNum = Number(btn.getAttribute('data-sb-step'));
+    btn.classList.toggle('is-active', state.view === 'workspace' && stepNum === state.step);
+    btn.classList.toggle('is-complete', state.view === 'workspace' && stepNum < state.step);
+  });
+  els.stepPanels.forEach((panel) => {
+    panel.hidden = Number(panel.getAttribute('data-sb-step-panel')) !== state.step;
+  });
+
   const audit = auditOrders(state.rawRows, state.mapping, {
     defaultVatMode: state.defaultVatMode,
     overrides: state.overrides
   });
   const statements = buildVendorStatements(audit.rows);
 
-  if (els.sourceBadge) {
-    els.sourceBadge.textContent = `${state.sourceLabel} · ${audit.summary.totalRows}행 분석됨`;
+  if (els.headerSavePill) {
+    els.headerSavePill.textContent = state.confirmedFulfillment ? '출고 확정됨' : '저장되지 않음 (체험)';
+    els.headerSavePill.classList.toggle('is-saved', state.confirmedFulfillment);
   }
+
   if (els.truncBanner) {
     if (audit.summary.truncatedCount > 0) {
       els.truncBanner.hidden = false;
       els.truncBanner.textContent =
-        `무료 브라우저 체험은 최대 ${TRIAL_MAX_ROWS}행까지 지원합니다. 나머지 ${audit.summary.truncatedCount}행은 생략되었으며, PC 정식판(99,000원)에서는 행 수 제한 없이 일괄 처리됩니다.`;
+        `무료 브라우저 체험은 최대 ${TRIAL_MAX_ROWS}행까지 분석합니다 (나머지 ${audit.summary.truncatedCount}행 생략 · PC 정식판 무제한).`;
     } else {
       els.truncBanner.hidden = true;
     }
   }
 
-  if (els.kpiTotal) els.kpiTotal.textContent = `${audit.summary.totalRows}건`;
-  if (els.kpiOk) els.kpiOk.textContent = `${audit.summary.okCount}건`;
-  if (els.kpiWarn) els.kpiWarn.textContent = `${audit.summary.warnCount}건`;
-  if (els.kpiError) els.kpiError.textContent = `${audit.summary.errorCount}건`;
-  if (els.kpiAmount) els.kpiAmount.textContent = fmtKrw(audit.summary.totalAmount);
+  // Dashboard metrics
+  if (els.dashTotal) els.dashTotal.textContent = fmtKrw(audit.summary.totalAmount);
+  if (els.dashOk) els.dashOk.textContent = `${audit.summary.okCount}건`;
+  if (els.dashWarn) els.dashWarn.textContent = `${audit.summary.warnCount}건`;
+  if (els.dashError) els.dashError.textContent = `${audit.summary.errorCount}건`;
 
-  // Review table
+  // Step 2: Raw preview
+  renderRawPreview();
+
+  // Step 3: Review (03-review.png style)
+  const excludedCount = audit.rows.filter((r) => r.status !== 'error' && !r.included).length;
+  if (els.pillBlocked) els.pillBlocked.textContent = `차단 ${audit.summary.errorCount}건`;
+  if (els.pillWarn) els.pillWarn.textContent = `경고 ${audit.summary.warnCount}건`;
+  if (els.pillOk) els.pillOk.textContent = `정상 ${audit.summary.okCount}행`;
+  if (els.pillExcluded) els.pillExcluded.textContent = `제외 ${excludedCount}행`;
+  if (els.reviewFileMeta) {
+    els.reviewFileMeta.textContent = `${state.sourceLabel} · 체험 열 매핑 v1 · ${audit.summary.totalRows}행`;
+  }
+
   if (els.reviewBody) {
     els.reviewBody.replaceChildren();
-    if (audit.rows.length === 0) {
+    const q = state.searchQuery.trim().toLowerCase();
+    const filtered = audit.rows.filter((r) => {
+      if (state.filterStatus !== 'all' && r.status !== state.filterStatus) return false;
+      if (!q) return true;
+      return `${r.vendor} ${r.item} ${r.messages.join(' ')}`.toLowerCase().includes(q);
+    });
+
+    if (filtered.length === 0) {
       const tr = el('tr');
-      const td = el('td', 'sb-empty-cell', '표시할 발주 행이 없습니다. 상단 샘플 버튼을 누르거나 CSV/TSV를 붙여넣어 주세요.');
-      td.colSpan = 9;
+      const td = el('td', 'sb-empty-cell', '조건에 맞는 검수 행이 없습니다.');
+      td.colSpan = 7;
       tr.appendChild(td);
       els.reviewBody.appendChild(tr);
     } else {
-      for (const row of audit.rows) {
+      for (const row of filtered) {
         const tr = el('tr', `sb-row sb-row-${row.status}`);
-        tr.appendChild(el('td', 'num', String(row.rowNumber)));
-
-        const statusTd = el('td');
-        const badgeLabel = row.status === 'ok' ? '정상' : row.status === 'warn' ? '경고' : '오류';
-        statusTd.appendChild(el('span', `sb-badge sb-badge-${row.status}`, badgeLabel));
+        const statusTd = el('td', 'od-status-cell');
+        const label = row.status === 'error' ? '차단' : row.status === 'warn' ? '경고' : '정상';
+        statusTd.appendChild(el('span', `od-pill od-pill-${row.status}`, label));
+        statusTd.appendChild(el('span', 'od-row-chip', `확인 ${row.rowNumber + 1}행`));
         tr.appendChild(statusTd);
 
-        tr.appendChild(el('td', '', row.vendor || '(비어 있음)'));
-        tr.appendChild(el('td', '', row.item || '(품목 누락)'));
+        tr.appendChild(el('td', '', row.vendor || '(거래처 없음)'));
+        tr.appendChild(el('td', '', row.item || '(품목 없음)'));
         tr.appendChild(el('td', 'num', row.orderQty > 0 ? String(row.orderQty) : row.rawQty || '0'));
+        tr.appendChild(el('td', 'num', row.unitPrice > 0 ? row.unitPrice.toLocaleString('ko-KR') : '—'));
+
+        const orderCalc =
+          row.status === 'error' ? null : calcKrwAmounts(row.unitPrice, row.orderQty, row.vatMode);
+        tr.appendChild(el('td', 'num', orderCalc ? orderCalc.total.toLocaleString('ko-KR') : '—'));
+
+        const msgTd = el('td', 'od-reason-cell');
+        msgTd.appendChild(
+          el(
+            'span',
+            `sb-diag-msg ${row.status !== 'ok' ? 'is-alert' : ''}`,
+            row.messages.length > 0 ? row.messages.join(' · ') : '기준단가 및 필수 항목 정상 확인'
+          )
+        );
+        tr.appendChild(msgTd);
+        els.reviewBody.appendChild(tr);
+      }
+    }
+  }
+
+  // Step 4: Fulfillment (04-fulfillment.png style)
+  if (els.ffSupply) els.ffSupply.textContent = fmtKrw(audit.summary.totalSupply);
+  if (els.ffVat) els.ffVat.textContent = fmtKrw(audit.summary.totalVat);
+  if (els.ffTotal) els.ffTotal.textContent = fmtKrw(audit.summary.totalAmount);
+  if (els.fulfillStatusPill) {
+    els.fulfillStatusPill.textContent = state.confirmedFulfillment ? '출고 확정 완료' : '출고 확정 대기';
+    els.fulfillStatusPill.classList.toggle('is-done', state.confirmedFulfillment);
+  }
+  if (els.confirmPublishBtn) {
+    els.confirmPublishBtn.disabled = !state.confirmedFulfillment || statements.length === 0;
+  }
+
+  if (els.ffBody) {
+    els.ffBody.replaceChildren();
+    const validRows = audit.rows.filter((r) => r.status !== 'error');
+    if (validRows.length === 0) {
+      const tr = el('tr');
+      const td = el('td', 'sb-empty-cell', '출고 가능한 정상/경고 행이 없습니다.');
+      td.colSpan = 9;
+      tr.appendChild(td);
+      els.ffBody.appendChild(tr);
+    } else {
+      for (const row of validRows) {
+        const tr = el('tr');
+        const itemTd = el('td');
+        itemTd.appendChild(el('div', 'od-strong-cell', row.item));
+        itemTd.appendChild(el('div', 'od-sub-cell', `${row.vendor} · 부가세 ${row.vatMode}`));
+        tr.appendChild(itemTd);
+
+        tr.appendChild(el('td', 'num', `${row.orderQty}개`));
 
         const shipTd = el('td', 'num');
         const shipInput = document.createElement('input');
@@ -170,8 +376,7 @@ function renderAll() {
         shipInput.inputMode = 'numeric';
         shipInput.className = 'sb-qty-input';
         shipInput.value = String(row.shipQty);
-        shipInput.disabled = row.status === 'error';
-        shipInput.setAttribute('aria-label', `${row.rowNumber}행 ${row.item || '품목'} 실제 출고수량`);
+        shipInput.setAttribute('aria-label', `${row.rowNumber}행 ${row.item} 실제 출고수량`);
         shipInput.addEventListener('change', () => {
           const nextQty = Math.max(0, Math.round(Number(shipInput.value) || 0));
           const prev = state.overrides[row.rowIndex] || {};
@@ -181,75 +386,75 @@ function renderAll() {
         shipTd.appendChild(shipInput);
         tr.appendChild(shipTd);
 
-        tr.appendChild(el('td', 'num', `${fmtKrw(row.unitPrice)} (${row.vatMode})`));
-        tr.appendChild(el('td', 'num', fmtKrw(row.total)));
+        tr.appendChild(el('td', 'num', row.unitPrice.toLocaleString('ko-KR')));
+        tr.appendChild(el('td', 'num', row.supply.toLocaleString('ko-KR')));
+        tr.appendChild(el('td', 'num', row.vat.toLocaleString('ko-KR')));
+        tr.appendChild(el('td', 'num od-strong-cell', row.total.toLocaleString('ko-KR')));
 
-        const includeTd = el('td', 'sb-include-cell');
-        const incWrap = el('div', 'sb-diag-wrap');
+        const stateTd = el('td');
+        if (!row.included || row.shipQty === 0) {
+          stateTd.appendChild(el('span', 'od-pill od-pill-muted', '출고 제외'));
+        } else if (row.shipQty !== row.orderQty) {
+          stateTd.appendChild(el('span', 'od-pill od-pill-warn', `부분 (${row.orderQty}→${row.shipQty})`));
+        } else {
+          stateTd.appendChild(el('span', 'od-pill od-pill-ok', '전량 출고'));
+        }
+        tr.appendChild(stateTd);
+
+        const incTd = el('td', 'center');
         const chk = document.createElement('input');
         chk.type = 'checkbox';
         chk.checked = row.included;
-        chk.disabled = row.status === 'error';
-        chk.setAttribute('aria-label', `${row.rowNumber}행 출고 포함`);
+        chk.setAttribute('aria-label', `${row.rowNumber}행 명세서 포함`);
         chk.addEventListener('change', () => {
           const prev = state.overrides[row.rowIndex] || {};
           state.overrides[row.rowIndex] = { ...prev, included: chk.checked };
           renderAll();
         });
-        incWrap.appendChild(chk);
+        incTd.appendChild(chk);
+        tr.appendChild(incTd);
 
-        const diagText =
-          row.messages.length > 0
-            ? row.messages.join(' · ')
-            : row.shipQty !== row.orderQty
-              ? `부분 출고 (${row.orderQty} → ${row.shipQty})`
-              : '이상 없음';
-        incWrap.appendChild(el('span', `sb-diag-msg ${row.status !== 'ok' ? 'is-alert' : ''}`, diagText));
-        includeTd.appendChild(incWrap);
-        tr.appendChild(includeTd);
-
-        els.reviewBody.appendChild(tr);
+        els.ffBody.appendChild(tr);
       }
     }
   }
 
-  // Vendor statement tabs & A4 preview
+  // Step 5: Publish & Statement Cards (05-publish.png style)
   if (els.vendorTabs && els.statementCard) {
     els.vendorTabs.replaceChildren();
     els.statementCard.replaceChildren();
 
     if (statements.length === 0) {
       els.statementCard.appendChild(
-        el('p', 'sb-empty-statement', '출고 확정 대상 품목이 없습니다. 오류 행을 제외하고 출고수량이 1 이상인 행을 선택해 주세요.')
+        el('p', 'sb-empty-statement', '발행 가능한 출고 확정 품목이 없습니다. 4단계 [출고 확인]에서 출고수량을 1 이상으로 지정해 주세요.')
       );
     } else {
       if (!statements.some((s) => s.vendor === state.activeVendor)) {
         state.activeVendor = statements[0].vendor;
       }
 
-      for (const st of statements) {
-        const btn = el(
-          'button',
-          `sb-vendor-tab ${st.vendor === state.activeVendor ? 'is-active' : ''}`,
-          `${st.vendor} (${st.items.length}건 · ${fmtKrw(st.totalSum)})`
-        );
+      statements.forEach((st) => {
+        const btn = document.createElement('button');
         btn.type = 'button';
+        btn.className = `sb-vendor-tab ${st.vendor === state.activeVendor ? 'is-active' : ''}`;
+        btn.appendChild(el('span', '', st.vendor));
+        btn.appendChild(el('span', 'od-pill od-pill-ok', `${st.items.length}건 · CSV 준비`));
         btn.addEventListener('click', () => {
           state.activeVendor = st.vendor;
           renderAll();
         });
         els.vendorTabs.appendChild(btn);
-      }
+      });
 
       const active = statements.find((s) => s.vendor === state.activeVendor) || statements[0];
       const head = el('div', 'sb-stmt-head');
       const titleBox = el('div');
-      titleBox.appendChild(el('span', 'sb-stmt-watermark', '무료 브라우저 체험 미리보기'));
-      titleBox.appendChild(el('h3', '', `거래명세서 · ${active.vendor} 귀하`));
+      titleBox.appendChild(el('span', 'sb-stmt-watermark', 'TD-TRIAL-0001 · 무료 체험 미리보기'));
+      titleBox.appendChild(el('h4', '', `거래명세서 · ${active.vendor} 귀하`));
       head.appendChild(titleBox);
 
       const metaBox = el('div', 'sb-stmt-meta');
-      metaBox.appendChild(el('p', '', `출고 품목: ${active.items.length}건`));
+      metaBox.appendChild(el('p', '', `확정 출고 품목 ${active.items.length}개`));
       metaBox.appendChild(el('p', '', `부가세 기준: ${active.vatModes.join(', ')}`));
       head.appendChild(metaBox);
       els.statementCard.appendChild(head);
@@ -281,82 +486,132 @@ function renderAll() {
       els.statementCard.appendChild(tblWrap);
 
       const foot = el('div', 'sb-stmt-totals');
-      foot.appendChild(el('div', '', `공급가액: ${fmtKrw(active.supplySum)}`));
-      foot.appendChild(el('div', '', `부가세: ${fmtKrw(active.vatSum)}`));
-      foot.appendChild(el('div', 'is-grand', `총 청구 합계: ${fmtKrw(active.totalSum)}`));
+      foot.appendChild(el('div', '', `공급가액 ${fmtKrw(active.supplySum)}`));
+      foot.appendChild(el('div', '', `부가세 ${fmtKrw(active.vatSum)}`));
+      foot.appendChild(el('div', 'is-grand', `합계 ${fmtKrw(active.totalSum)}`));
       els.statementCard.appendChild(foot);
     }
   }
 
-  // Export button wiring via current audit snapshot
-  if (els.dlClean) {
-    const cleanRows = audit.rows.filter((r) => r.status !== 'error' && r.included && r.shipQty > 0);
-    els.dlClean.disabled = cleanRows.length === 0;
-    els.dlClean.onclick = () => {
-      const headers = ['거래처', '품목명', '발주수량', '실제출고수량', '단가', '부가세기준', '공급가액', '부가세', '합계금액', '검수메모'];
-      const matrix = cleanRows.map((r) => [
-        r.vendor,
-        r.item,
-        r.orderQty,
-        r.shipQty,
-        r.unitPrice,
-        r.vatMode,
-        r.supply,
-        r.vat,
-        r.total,
-        r.messages.join(' | ') || '정상'
-      ]);
-      triggerCsvDownload('orderdesk-trial-cleaned.csv', toCsvWithBom(headers, matrix));
-    };
-  }
+  // Export CSV buttons (Step 3 + Step 5)
+  const cleanRows = audit.rows.filter((r) => r.status !== 'error' && r.included && r.shipQty > 0);
+  const flaggedRows = audit.rows.filter((r) => r.status === 'error' || r.status === 'warn');
 
+  const downloadCleanHandler = () => {
+    const headers = ['거래처', '품목명', '발주수량', '실제출고수량', '단가', '부가세기준', '공급가액', '부가세', '합계금액', '검수메모'];
+    const matrix = cleanRows.map((r) => [
+      r.vendor,
+      r.item,
+      r.orderQty,
+      r.shipQty,
+      r.unitPrice,
+      r.vatMode,
+      r.supply,
+      r.vat,
+      r.total,
+      r.messages.join(' | ') || '정상'
+    ]);
+    triggerCsvDownload('orderdesk-trial-cleaned.csv', toCsvWithBom(headers, matrix));
+  };
+
+  const downloadErrorsHandler = () => {
+    const headers = ['행번호', '등급', '거래처', '품목명', '발주수량', '단가', '진단사유'];
+    const matrix = flaggedRows.map((r) => [
+      r.rowNumber + 1,
+      r.status === 'error' ? '차단' : '경고',
+      r.vendor,
+      r.item,
+      r.rawQty,
+      r.rawPrice,
+      r.messages.join(' | ')
+    ]);
+    triggerCsvDownload('orderdesk-trial-issues.csv', toCsvWithBom(headers, matrix));
+  };
+
+  if (els.dlClean) {
+    els.dlClean.disabled = cleanRows.length === 0;
+    els.dlClean.onclick = downloadCleanHandler;
+  }
   if (els.dlErrors) {
-    const flaggedRows = audit.rows.filter((r) => r.status === 'error' || r.status === 'warn');
     els.dlErrors.disabled = flaggedRows.length === 0;
-    els.dlErrors.onclick = () => {
-      const headers = ['행번호', '등급', '거래처', '품목명', '발주수량', '단가', '진단사유'];
-      const matrix = flaggedRows.map((r) => [
-        r.rowNumber,
-        r.status === 'error' ? '오류(차단)' : '경고',
-        r.vendor,
-        r.item,
-        r.rawQty,
-        r.rawPrice,
-        r.messages.join(' | ')
-      ]);
-      triggerCsvDownload('orderdesk-trial-issues.csv', toCsvWithBom(headers, matrix));
-    };
+    els.dlErrors.onclick = downloadErrorsHandler;
+  }
+  if (els.reviewDlErrorsBtn) {
+    els.reviewDlErrorsBtn.disabled = flaggedRows.length === 0;
+    els.reviewDlErrorsBtn.onclick = downloadErrorsHandler;
   }
 }
 
 function wireEvents() {
-  if (els.sampleMessy) {
-    els.sampleMessy.addEventListener('click', () =>
-      loadDelimited(SAMPLE_DATASETS.messy.csv, SAMPLE_DATASETS.messy.label, 'messy')
+  els.navBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      setViewAndStep(btn.getAttribute('data-sb-view'));
+    });
+  });
+
+  els.stepperBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      setViewAndStep('workspace', Number(btn.getAttribute('data-sb-step')));
+    });
+  });
+
+  [els.sampleMessy, els.step1Messy].forEach((btn) => {
+    if (!btn) return;
+    btn.addEventListener('click', () =>
+      loadDelimited(SAMPLE_DATASETS.messy.csv, '샘플 A · 오류연습.csv', 'messy', btn === els.step1Messy ? 2 : 3)
     );
-  }
-  if (els.sampleClean) {
-    els.sampleClean.addEventListener('click', () =>
-      loadDelimited(SAMPLE_DATASETS.clean.csv, SAMPLE_DATASETS.clean.label, 'clean')
+  });
+
+  [els.sampleClean, els.step1Clean].forEach((btn) => {
+    if (!btn) return;
+    btn.addEventListener('click', () =>
+      loadDelimited(SAMPLE_DATASETS.clean.csv, '샘플 B · 기본발주.csv', 'clean', btn === els.step1Clean ? 2 : 3)
     );
-  }
-  if (els.uploadBtn && els.fileInput) {
-    els.uploadBtn.addEventListener('click', () => els.fileInput.click());
+  });
+
+  [els.uploadBtn, els.step1UploadBtn].forEach((btn) => {
+    if (btn && els.fileInput) {
+      btn.addEventListener('click', () => els.fileInput.click());
+    }
+  });
+
+  if (els.fileInput) {
     els.fileInput.addEventListener('change', async () => {
       const file = els.fileInput.files?.[0];
       if (!file) return;
       const buffer = await file.arrayBuffer();
       const text = decodeFileBytes(new Uint8Array(buffer));
-      loadDelimited(text, `내 파일: ${file.name}`);
+      loadDelimited(text, file.name, null, 2);
       els.fileInput.value = '';
     });
   }
+
   if (els.applyPasteBtn && els.pasteText) {
     els.applyPasteBtn.addEventListener('click', () => {
       const text = els.pasteText.value;
       if (!text.trim()) return;
-      loadDelimited(text, '직접 붙여넣은 데이터');
-      if (els.pasteDetails) els.pasteDetails.open = false;
+      loadDelimited(text, '직접 붙여넣기 데이터.tsv', null, 2);
+    });
+  }
+
+  if (els.gotoStep2Btn) els.gotoStep2Btn.addEventListener('click', () => setViewAndStep('workspace', 2));
+  if (els.applyAndReviewBtn) els.applyAndReviewBtn.addEventListener('click', () => setViewAndStep('workspace', 3));
+  if (els.openMappingFromReviewBtn) els.openMappingFromReviewBtn.addEventListener('click', () => setViewAndStep('workspace', 2));
+  if (els.gotoFulfillBtn) els.gotoFulfillBtn.addEventListener('click', () => setViewAndStep('workspace', 4));
+  if (els.backToReviewBtn) els.backToReviewBtn.addEventListener('click', () => setViewAndStep('workspace', 3));
+  if (els.backToFulfillBtn) els.backToFulfillBtn.addEventListener('click', () => setViewAndStep('workspace', 4));
+  if (els.newWorkBtn) els.newWorkBtn.addEventListener('click', () => setViewAndStep('workspace', 1));
+
+  if (els.fulfillCheck) {
+    els.fulfillCheck.addEventListener('change', () => {
+      state.confirmedFulfillment = els.fulfillCheck.checked;
+      renderAll();
+    });
+  }
+  if (els.confirmPublishBtn) {
+    els.confirmPublishBtn.addEventListener('click', () => {
+      if (!state.confirmedFulfillment) return;
+      setViewAndStep('workspace', 5);
     });
   }
 
@@ -373,13 +628,30 @@ function wireEvents() {
   bindMap(els.mapPrice, 'unitPrice');
   bindMap(els.mapVat, 'vatMode');
 
-  if (els.mapDefaultVat) {
-    els.mapDefaultVat.addEventListener('change', () => {
-      state.defaultVatMode = els.mapDefaultVat.value === '포함' ? '포함' : '별도';
+  [els.mapDefaultVat, els.ffVatSelect].forEach((sel) => {
+    if (!sel) return;
+    sel.addEventListener('change', () => {
+      state.defaultVatMode = sel.value === '포함' ? '포함' : '별도';
+      if (els.mapDefaultVat) els.mapDefaultVat.value = state.defaultVatMode;
+      if (els.ffVatSelect) els.ffVatSelect.value = state.defaultVatMode;
+      renderAll();
+    });
+  });
+
+  if (els.filterSelect) {
+    els.filterSelect.addEventListener('change', () => {
+      state.filterStatus = els.filterSelect.value;
+      renderAll();
+    });
+  }
+  if (els.searchInput) {
+    els.searchInput.addEventListener('input', () => {
+      state.searchQuery = els.searchInput.value;
       renderAll();
     });
   }
 }
 
+renderCatalog();
 wireEvents();
-loadDelimited(SAMPLE_DATASETS.messy.csv, SAMPLE_DATASETS.messy.label, 'messy');
+loadDelimited(SAMPLE_DATASETS.messy.csv, '샘플 A · 오류연습.csv', 'messy', 3);
