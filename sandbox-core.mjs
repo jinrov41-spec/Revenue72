@@ -1,0 +1,369 @@
+/**
+ * OrderDesk (발주데스크) — Browser-Local Free Trial Sandbox Core Engine
+ * Zero external dependencies. Runs purely in browser memory or Node.js ESM.
+ */
+
+export const TRIAL_MAX_ROWS = 20;
+
+export const REFERENCE_CATALOG = {
+  '한우 등심 1kg': 42000,
+  '양파 10kg': 18000,
+  '식용유 18L': 45000,
+  '고춧가루 1kg': 26000,
+  '대파 1단': 3200,
+  '계란 30구': 7500,
+  '무 1박스': 15000,
+  '당근 10kg': 22000
+};
+
+export const SAMPLE_DATASETS = {
+  messy: {
+    id: 'messy',
+    label: '샘플 A · 오류 포함 발주서 2곳 (7행)',
+    csv: [
+      '업체명,품목,발주수량,공급단가,부가세구분',
+      '한빛식자재,한우 등심 1kg,4,"42,000",별도',
+      '한빛식자재,양파 10kg,5,"24,300",별도',
+      '한빛식자재,한우 등심 1kg,2,"42,000",포함',
+      '한빛식자재,,3,"15,000",별도',
+      '청솔유통,식용유 18L,0,"45,000",별도',
+      '청솔유통,고춧가루 1kg,6,"26,000",별도',
+      '청솔유통,계란 30구,10,"7,500",별도'
+    ].join('\n')
+  },
+  clean: {
+    id: 'clean',
+    label: '샘플 B · 정상 일괄 발주서 2곳 (6행)',
+    csv: [
+      '거래처명,상품명,수량,단가,VAT',
+      '한빛식자재,한우 등심 1kg,3,"42,000",별도',
+      '한빛식자재,양파 10kg,8,"18,000",별도',
+      '한빛식자재,대파 1단,15,"3,200",별도',
+      '대한푸드,식용유 18L,4,"45,000",별도',
+      '대한푸드,무 1박스,6,"15,000",별도',
+      '대한푸드,당근 10kg,5,"22,000",별도'
+    ].join('\n')
+  }
+};
+
+export function decodeFileBytes(input) {
+  const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
+  let text;
+  try {
+    text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    text = new TextDecoder('euc-kr').decode(bytes);
+  }
+  return text.replace(/^\uFEFF/, '');
+}
+
+function detectDelimiter(text) {
+  const lines = text.split(/\r?\n/);
+  for (const rawLine of lines) {
+    if (!rawLine.trim()) continue;
+    let tabs = 0;
+    let commas = 0;
+    let inQuotes = false;
+    for (let i = 0; i < rawLine.length; i += 1) {
+      const ch = rawLine[i];
+      if (ch === '"') {
+        inQuotes = !inQuotes;
+      } else if (!inQuotes) {
+        if (ch === '\t') tabs += 1;
+        else if (ch === ',') commas += 1;
+      }
+    }
+    return tabs > commas && tabs > 0 ? '\t' : ',';
+  }
+  return ',';
+}
+
+export function parseDelimitedText(rawText) {
+  const cleanText = String(rawText || '').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+  if (!cleanText.trim()) {
+    return { delimiter: ',', headers: [], rows: [] };
+  }
+
+  const delimiter = detectDelimiter(cleanText);
+  const records = [];
+  let row = [];
+  let field = '';
+  let inQuotes = false;
+
+  for (let i = 0; i < cleanText.length; i += 1) {
+    const ch = cleanText[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (cleanText[i + 1] === '"') {
+          field += '"';
+          i += 1;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        field += ch;
+      }
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === delimiter) {
+      row.push(field.trim());
+      field = '';
+    } else if (ch === '\n') {
+      row.push(field.trim());
+      if (row.some((cell) => cell !== '')) {
+        records.push(row);
+      }
+      row = [];
+      field = '';
+    } else {
+      field += ch;
+    }
+  }
+
+  row.push(field.trim());
+  if (row.some((cell) => cell !== '')) {
+    records.push(row);
+  }
+
+  if (records.length === 0) {
+    return { delimiter, headers: [], rows: [] };
+  }
+
+  const headers = records[0].map((h, idx) => h || `열 ${idx + 1}`);
+  const rows = records.slice(1).map((r) => {
+    const padded = r.slice(0, headers.length);
+    while (padded.length < headers.length) padded.push('');
+    return padded;
+  });
+
+  return { delimiter, headers, rows };
+}
+
+export function suggestColumnMapping(headers) {
+  const findCol = (patterns, fallback = -1) => {
+    for (let i = 0; i < headers.length; i += 1) {
+      const norm = String(headers[i] || '').trim().toLowerCase().replace(/[\s_()]+/g, '');
+      if (patterns.some((p) => norm.includes(p))) return i;
+    }
+    return fallback;
+  };
+
+  return {
+    vendor: findCol(['거래처', '업체명', '매출처', '공급처', 'vendor', 'client', 'supplier', 'customer'], 0),
+    item: findCol(['품목', '품명', '상품명', '제품명', 'item', 'product'], headers.length > 1 ? 1 : -1),
+    qty: findCol(['수량', '발주수량', '주문수량', 'qty', 'quantity', 'ea'], headers.length > 2 ? 2 : -1),
+    unitPrice: findCol(['단가', '공급단가', '매입가', '가격', 'price', 'cost', 'amount'], headers.length > 3 ? 3 : -1),
+    vatMode: findCol(['부가세', 'vat', '세구분', '과세', '면세'], -1)
+  };
+}
+
+function parseNumber(val) {
+  if (val === null || val === undefined) return Number.NaN;
+  const cleaned = String(val).replace(/[,\s원₩$]/g, '').trim();
+  if (!cleaned) return Number.NaN;
+  const n = Number(cleaned);
+  return Number.isFinite(n) ? n : Number.NaN;
+}
+
+function normalizeVatMode(rawVal, defaultMode = '별도') {
+  const s = String(rawVal || '').trim().toLowerCase();
+  if (!s) return defaultMode;
+  if (s.includes('포함') || s.includes('incl') || s === 'vat포함') return '포함';
+  if (s.includes('별도') || s.includes('제외') || s.includes('excl') || s === '과세') return '별도';
+  return defaultMode;
+}
+
+export function calcKrwAmounts(unitPrice, qty, vatMode) {
+  if (!Number.isFinite(unitPrice) || !Number.isFinite(qty) || qty <= 0 || unitPrice < 0) {
+    return { supply: 0, vat: 0, total: 0 };
+  }
+  const roundedPrice = Math.round(unitPrice);
+  const roundedQty = Math.round(qty);
+  if (vatMode === '포함') {
+    const total = roundedPrice * roundedQty;
+    const supply = Math.round(total / 1.1);
+    const vat = total - supply;
+    return { supply, vat, total };
+  }
+  const supply = roundedPrice * roundedQty;
+  const vat = Math.round(supply * 0.1);
+  return { supply, vat, total: supply + vat };
+}
+
+export function auditOrders(rows, mapping, options = {}) {
+  const safeRows = Array.isArray(rows) ? rows : [];
+  const truncatedCount = Math.max(0, safeRows.length - TRIAL_MAX_ROWS);
+  const sliced = safeRows.slice(0, TRIAL_MAX_ROWS);
+  const defaultVatMode = options.defaultVatMode === '포함' ? '포함' : '별도';
+  const catalog = options.catalog || REFERENCE_CATALOG;
+  const overrides = options.overrides || {};
+
+  const cell = (row, idx) => (idx >= 0 && idx < row.length ? String(row[idx] ?? '').trim() : '');
+
+  const parsed = sliced.map((row, idx) => {
+    const vendor = cell(row, mapping.vendor);
+    const item = cell(row, mapping.item);
+    const rawQty = cell(row, mapping.qty);
+    const rawPrice = cell(row, mapping.unitPrice);
+    const rawVat = mapping.vatMode >= 0 ? cell(row, mapping.vatMode) : '';
+
+    const orderQty = parseNumber(rawQty);
+    const unitPrice = parseNumber(rawPrice);
+    const vatMode = mapping.vatMode >= 0 ? normalizeVatMode(rawVat, defaultVatMode) : defaultVatMode;
+
+    const errors = [];
+    const warnings = [];
+
+    if (!vendor) errors.push('거래처명 누락');
+    if (!item) errors.push('품목명 누락');
+    if (!Number.isFinite(orderQty) || orderQty <= 0) errors.push('발주수량 오류 (1 이상 필요)');
+    if (!Number.isFinite(unitPrice) || unitPrice < 0) errors.push('단가 누락 또는 음수 오류');
+
+    if (errors.length === 0 && item && Object.hasOwn(catalog, item)) {
+      const refPrice = catalog[item];
+      if (refPrice > 0) {
+        const diffRatio = (unitPrice - refPrice) / refPrice;
+        if (Math.abs(diffRatio) >= 0.1) {
+          const pct = Math.round(diffRatio * 100);
+          const sign = pct > 0 ? '+' : '';
+          warnings.push(`기준단가 대비 ${sign}${pct}% 차이 (기준 ${refPrice.toLocaleString()}원)`);
+        }
+      }
+    }
+
+    const rowOverride = overrides[idx] || {};
+    const validOrderQty = Number.isFinite(orderQty) && orderQty > 0 ? Math.round(orderQty) : 0;
+    const shipQty =
+      errors.length > 0
+        ? 0
+        : Number.isFinite(Number(rowOverride.shipQty)) && Number(rowOverride.shipQty) >= 0
+          ? Math.round(Number(rowOverride.shipQty))
+          : validOrderQty;
+    const included = errors.length > 0 ? false : rowOverride.included !== undefined ? Boolean(rowOverride.included) : true;
+
+    return {
+      rowIndex: idx,
+      rowNumber: idx + 1,
+      vendor,
+      item,
+      orderQty: validOrderQty,
+      rawQty,
+      unitPrice: Number.isFinite(unitPrice) ? Math.round(unitPrice) : 0,
+      rawPrice,
+      vatMode,
+      shipQty,
+      included,
+      errors,
+      warnings
+    };
+  });
+
+  // Pass 2: duplicate vendor+item detection & mixed VAT mode per vendor
+  const seenKeys = new Map();
+  const vendorVatModes = new Map();
+  for (const r of parsed) {
+    if (r.errors.length > 0) continue;
+    if (!vendorVatModes.has(r.vendor)) vendorVatModes.set(r.vendor, new Set());
+    vendorVatModes.get(r.vendor).add(r.vatMode);
+
+    const dupKey = `${r.vendor.toLowerCase()}::${r.item.toLowerCase()}`;
+    if (seenKeys.has(dupKey)) {
+      r.warnings.push(`중복 의심 품목 (${seenKeys.get(dupKey)}행과 동일 거래처·품목)`);
+    } else {
+      seenKeys.set(dupKey, r.rowNumber);
+    }
+  }
+
+  for (const r of parsed) {
+    if (r.errors.length > 0) continue;
+    const modes = vendorVatModes.get(r.vendor);
+    if (modes && modes.size > 1) {
+      r.warnings.push('동일 거래처 내 부가세 기준 혼재 (별도/포함 확인 필요)');
+    }
+  }
+
+  let okCount = 0;
+  let warnCount = 0;
+  let errorCount = 0;
+  let totalSupply = 0;
+  let totalVat = 0;
+  let totalAmount = 0;
+
+  const auditedRows = parsed.map((r) => {
+    const status = r.errors.length > 0 ? 'error' : r.warnings.length > 0 ? 'warn' : 'ok';
+    if (status === 'error') errorCount += 1;
+    else if (status === 'warn') warnCount += 1;
+    else okCount += 1;
+
+    const { supply, vat, total } =
+      status === 'error' || !r.included ? { supply: 0, vat: 0, total: 0 } : calcKrwAmounts(r.unitPrice, r.shipQty, r.vatMode);
+
+    totalSupply += supply;
+    totalVat += vat;
+    totalAmount += total;
+
+    return {
+      ...r,
+      status,
+      messages: [...r.errors, ...r.warnings],
+      supply,
+      vat,
+      total
+    };
+  });
+
+  return {
+    rows: auditedRows,
+    summary: {
+      totalRows: auditedRows.length,
+      okCount,
+      warnCount,
+      errorCount,
+      truncatedCount,
+      totalSupply,
+      totalVat,
+      totalAmount
+    }
+  };
+}
+
+export function buildVendorStatements(auditedRows) {
+  const byVendor = new Map();
+  for (const r of auditedRows) {
+    if (r.status === 'error' || !r.included || r.shipQty <= 0) continue;
+    if (!byVendor.has(r.vendor)) {
+      byVendor.set(r.vendor, {
+        vendor: r.vendor,
+        items: [],
+        supplySum: 0,
+        vatSum: 0,
+        totalSum: 0,
+        vatModesSet: new Set()
+      });
+    }
+    const group = byVendor.get(r.vendor);
+    group.items.push(r);
+    group.supplySum += r.supply;
+    group.vatSum += r.vat;
+    group.totalSum += r.total;
+    group.vatModesSet.add(r.vatMode);
+  }
+
+  return Array.from(byVendor.values()).map(({ vatModesSet, ...rest }) => ({
+    ...rest,
+    vatModes: Array.from(vatModesSet)
+  }));
+}
+
+function escapeCsvCell(value) {
+  const str = String(value ?? '');
+  if (/[",\r\n]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
+export function toCsvWithBom(headers, matrix) {
+  const lines = [headers, ...matrix].map((row) => row.map(escapeCsvCell).join(','));
+  return `\uFEFF${lines.join('\r\n')}\r\n`;
+}

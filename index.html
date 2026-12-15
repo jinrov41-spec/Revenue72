@@ -10,6 +10,7 @@
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://jinrov41-spec.github.io/Revenue72/">
   <meta property="og:image" content="https://jinrov41-spec.github.io/Revenue72/assets/03-review.png">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; base-uri 'self'">
   <link rel="icon" type="image/png" href="assets/orderdesk-icon.png">
   <link rel="stylesheet" href="styles.css">
 </head>
@@ -28,6 +29,7 @@
 
       <nav class="primary-nav" aria-label="주요 섹션">
         <ul>
+          <li><a href="#sandbox">무료 체험</a></li>
           <li><a href="#workflow">핵심 기능</a></li>
           <li><a href="#screens">실제 화면</a></li>
           <li><a href="#calculator">절감 계산기</a></li>
@@ -54,8 +56,9 @@
           </p>
 
           <div class="hero-actions">
-            <a href="https://ctee.kr/item/store/125127" target="_blank" rel="noopener noreferrer" class="btn btn-primary" data-cta="primary">지금 구매하기 (크티 · 99,000원)</a>
-            <a href="https://open.kakao.com/o/swGMGB1i" target="_blank" rel="noopener noreferrer" class="btn btn-secondary">1:1 카카오톡 체험·양식 문의</a>
+            <a href="#sandbox" class="btn btn-primary">브라우저 무료 체험 해보기</a>
+            <a href="https://ctee.kr/item/store/125127" target="_blank" rel="noopener noreferrer" class="btn btn-secondary" data-cta="primary">PC 정식판 구매 (99,000원)</a>
+            <a href="https://open.kakao.com/o/swGMGB1i" target="_blank" rel="noopener noreferrer" class="btn btn-secondary">1:1 카카오톡 양식 문의</a>
           </div>
 
           <ul class="trust-pills" aria-label="핵심 안전 설계">
@@ -73,6 +76,130 @@
           </button>
           <figcaption>OrderDesk v0.1.1-rc.7 실제 실행 화면 (가상 사업자 샘플 기준)</figcaption>
         </figure>
+      </div>
+    </section>
+
+    <section id="sandbox" class="sandbox-section" aria-labelledby="sandbox-heading">
+      <div class="container">
+        <div class="sandbox-head">
+          <div>
+            <p class="eyebrow">설치·가입 없음 · 100% 브라우저 메모리 실행 (CSP connect-src 'none')</p>
+            <h2 id="sandbox-heading" class="section-title">발주데스크 무료 브라우저 체험</h2>
+            <p class="section-sub">내장 샘플 또는 직접 올린 CSV·엑셀 복사 데이터를 서버로 한 글자도 보내지 않고 열 매핑 → 오류 검수 → 부분 출고 → 거래처별 명세서 분리까지 바로 테스트해 보세요. (체험판 최대 20행)</p>
+          </div>
+          <span id="sb-source-badge" class="sb-source-badge" aria-live="polite">샘플 로드 중...</span>
+        </div>
+
+        <div class="sandbox-shell">
+          <div class="sandbox-toolbar">
+            <div class="sb-btn-group">
+              <button type="button" id="sb-sample-messy" class="btn btn-sm btn-secondary is-active">샘플 A · 오류 포함 (7행)</button>
+              <button type="button" id="sb-sample-clean" class="btn btn-sm btn-secondary">샘플 B · 정상 일괄 (6행)</button>
+              <button type="button" id="sb-upload-btn" class="btn btn-sm btn-secondary">CSV/TSV 파일 불러오기</button>
+              <input id="sb-file-input" type="file" accept=".csv,.tsv,.txt" hidden>
+            </div>
+          </div>
+
+          <details id="sb-paste-details" class="sb-paste-details">
+            <summary>엑셀에서 복사·붙여넣기 (Ctrl+C → Ctrl+V로 바로 테스트)</summary>
+            <div class="sb-paste-box">
+              <label for="sb-paste-text" class="sb-label">엑셀 범위(첫 행 헤더 포함)를 그대로 복사해서 붙여넣으세요 (탭·쉼표 자동 인식)</label>
+              <textarea id="sb-paste-text" rows="5" placeholder="거래처&#9;품목명&#9;수량&#9;단가&#9;부가세&#10;한빛식자재&#9;한우 등심 1kg&#9;3&#9;42000&#9;별도"></textarea>
+              <div class="sb-paste-actions">
+                <button type="button" id="sb-apply-paste" class="btn btn-sm btn-primary">붙여넣은 데이터 적용</button>
+              </div>
+            </div>
+          </details>
+
+          <p id="sb-trunc-banner" class="sb-trunc-banner" hidden></p>
+
+          <div class="mapping-grid" aria-label="열 연결 매핑 설정">
+            <div class="field">
+              <label for="map-vendor">거래처 열</label>
+              <select id="map-vendor"></select>
+            </div>
+            <div class="field">
+              <label for="map-item">품목명 열</label>
+              <select id="map-item"></select>
+            </div>
+            <div class="field">
+              <label for="map-qty">발주수량 열</label>
+              <select id="map-qty"></select>
+            </div>
+            <div class="field">
+              <label for="map-price">단가 열</label>
+              <select id="map-price"></select>
+            </div>
+            <div class="field">
+              <label for="map-vat">부가세 구분 열</label>
+              <select id="map-vat"></select>
+            </div>
+            <div class="field">
+              <label for="map-default-vat">기본 부가세 기준</label>
+              <select id="map-default-vat">
+                <option value="별도">부가세 별도 (+10%)</option>
+                <option value="포함">부가세 포함 (합계 역산)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="sandbox-kpis" aria-live="polite">
+            <div class="sb-kpi"><span>전체 행</span><strong id="sb-kpi-total">0건</strong></div>
+            <div class="sb-kpi is-ok"><span>정상</span><strong id="sb-kpi-ok">0건</strong></div>
+            <div class="sb-kpi is-warn"><span>단가·중복 경고</span><strong id="sb-kpi-warn">0건</strong></div>
+            <div class="sb-kpi is-error"><span>발행 차단 오류</span><strong id="sb-kpi-error">0건</strong></div>
+            <div class="sb-kpi is-total"><span>출고 확정 합계</span><strong id="sb-kpi-amount">0원</strong></div>
+          </div>
+
+          <div class="sandbox-table-wrap">
+            <table class="sandbox-table">
+              <thead>
+                <tr>
+                  <th>행</th>
+                  <th>상태</th>
+                  <th>거래처</th>
+                  <th>품목명</th>
+                  <th>발주</th>
+                  <th>실제 출고</th>
+                  <th>단가 (기준)</th>
+                  <th>합계금액</th>
+                  <th>포함 · 검수 진단</th>
+                </tr>
+              </thead>
+              <tbody id="sb-review-body"></tbody>
+            </table>
+          </div>
+
+          <div class="sb-output-grid">
+            <div class="sb-statements-pane">
+              <div class="sb-pane-header">
+                <h3>거래처별 거래명세서 미리보기</h3>
+                <div id="sb-vendor-tabs" class="sb-vendor-tabs"></div>
+              </div>
+              <div id="sb-statement-card" class="statement-card" aria-live="polite"></div>
+            </div>
+
+            <aside class="upgrade-callout">
+              <h3>CSV 결과 내보내기 &amp; 정식판 차이</h3>
+              <p class="upgrade-note">현재 브라우저에서 정리한 결과를 바로 다운로드해 Excel에서 열어볼 수 있습니다.</p>
+              <div class="sb-export-actions">
+                <button type="button" id="sb-dl-clean" class="btn btn-sm btn-primary">정리본 CSV 다운로드 (Excel 한글 호환)</button>
+                <button type="button" id="sb-dl-errors" class="btn btn-sm btn-secondary">오류·경고 행 CSV 다운로드</button>
+              </div>
+              <div class="upgrade-box">
+                <strong>Windows 11 PC 정식판 (99,000원 · 1회 결제)에서 추가되는 기능</strong>
+                <ul>
+                  <li><code>.xlsx</code> 파일 변환 없이 원본 폴더 통째로 열기</li>
+                  <li>20행 제한 없이 거래처·행 수 무제한 일괄 처리</li>
+                  <li>거래처별 열 매핑 프로필 &amp; 기준 단가표 영구 저장</li>
+                  <li>도장·사업자정보가 들어간 A4 정식 PDF · 정리 XLSX 일괄 발행</li>
+                  <li>로컬 SQLite 발행 이력 관리 및 원클릭 DB 백업</li>
+                </ul>
+                <a href="https://ctee.kr/item/store/125127" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-block btn-sm" data-tier="standard" data-action="inquire">PC 정식판 구매하기 (99,000원)</a>
+              </div>
+            </aside>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -397,7 +524,7 @@
   <dialog id="lightbox-dialog" class="lightbox-dialog" closedby="any" aria-labelledby="lightbox-title">
     <div class="dialog-shell">
       <div class="dialog-bar">
-        <h1 id="lightbox-title" class="dialog-heading">화면 확대 보기</h1>
+        <h2 id="lightbox-title" class="dialog-heading">화면 확대 보기</h2>
         <form method="dialog">
           <button type="submit" class="btn btn-sm btn-secondary" autofocus>닫기</button>
         </form>
@@ -413,7 +540,7 @@
   <dialog id="inquiry-dialog" class="inquiry-dialog" closedby="any" aria-labelledby="inquiry-title">
     <div class="dialog-shell">
       <div class="dialog-bar">
-        <h1 id="inquiry-title" class="dialog-heading">도입 및 체험 문의 안내</h1>
+        <h2 id="inquiry-title" class="dialog-heading">도입 및 체험 문의 안내</h2>
         <form method="dialog">
           <button type="submit" class="btn btn-sm btn-secondary">닫기</button>
         </form>
@@ -433,5 +560,6 @@
   </dialog>
 
   <script src="app.js"></script>
+  <script type="module" src="sandbox.js"></script>
 </body>
 </html>
