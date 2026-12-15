@@ -6,7 +6,7 @@
 const ORDERDESK_CONFIG = {
   releaseMode: 'live', // 'pre_launch' | 'live'
   standardCheckoutUrl: 'https://ctee.kr/item/store/125127',
-  starterCheckoutUrl: '',
+  starterCheckoutUrl: 'https://ctee.kr/item/store/125127',
   contactEmail: 'jinrov72@gmail.com',
   openChatUrl: 'https://open.kakao.com/o/swGMGB1i',
 };
