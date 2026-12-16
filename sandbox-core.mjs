@@ -392,11 +392,15 @@ export function auditOrders(rows, mapping, options = {}) {
   let okCount = 0;
   let warnCount = 0;
   let errorCount = 0;
+  let overflowDetected = false;
   let totalSupply = 0;
   let totalVat = 0;
   let totalAmount = 0;
 
   const auditedRows = parsed.map((r) => {
+    if (r.overrideError && r.errors.some((e) => e.includes('안전 정수 범위 초과'))) {
+      overflowDetected = true;
+    }
     let status = r.errors.length > 0 ? 'error' : r.warnings.length > 0 ? 'warn' : 'ok';
     let { supply, vat, total } =
       status === 'error' || !r.included ? { supply: 0, vat: 0, total: 0 } : calcKrwAmounts(r.unitPrice, r.shipQty, r.vatMode);
@@ -411,6 +415,7 @@ export function auditOrders(rows, mapping, options = {}) {
         !Number.isSafeInteger(totalVat + vat) ||
         !Number.isSafeInteger(totalAmount + total))
     ) {
+      overflowDetected = true;
       r.errors.push('누적 합계 금액 안전 정수 범위 초과');
       r.included = false;
       status = 'error';
@@ -437,6 +442,12 @@ export function auditOrders(rows, mapping, options = {}) {
     };
   });
 
+  if (overflowDetected) {
+    totalSupply = 0;
+    totalVat = 0;
+    totalAmount = 0;
+  }
+
   return {
     rows: auditedRows,
     summary: {
@@ -445,6 +456,7 @@ export function auditOrders(rows, mapping, options = {}) {
       warnCount,
       errorCount,
       truncatedCount,
+      overflow: overflowDetected,
       totalSupply,
       totalVat,
       totalAmount

@@ -290,10 +290,12 @@ function renderAll() {
   }
 
   const hasOverrideErrors = audit.rows.some((r) => r.overrideError);
+  const hasOverflow = Boolean(audit.summary.overflow);
   const validCount = audit.rows.filter((r) => r.baseValid && !r.overrideError && r.included && r.shipQty > 0).length;
   const isConfirmed =
     !state.parseError &&
     !hasOverrideErrors &&
+    !hasOverflow &&
     validCount > 0 &&
     state.confirmedFulfillment &&
     state.confirmedSignature !== '' &&
@@ -400,15 +402,17 @@ function renderAll() {
   if (els.ffVat) els.ffVat.textContent = fmtKrw(audit.summary.totalVat);
   if (els.ffTotal) els.ffTotal.textContent = fmtKrw(audit.summary.totalAmount);
   if (els.fulfillStatusPill) {
-    els.fulfillStatusPill.textContent = hasOverrideErrors
-      ? '출고 오류 수정 필요'
-      : isConfirmed
-        ? '출고 확정 완료'
-        : '출고 확정 대기';
+    els.fulfillStatusPill.textContent = hasOverflow
+      ? '합계 안전 범위 초과 (확정 잠김)'
+      : hasOverrideErrors
+        ? '출고 오류 수정 필요'
+        : isConfirmed
+          ? '출고 확정 완료'
+          : '출고 확정 대기';
     els.fulfillStatusPill.classList.toggle('is-done', isConfirmed);
   }
   if (els.fulfillCheck) {
-    els.fulfillCheck.disabled = Boolean(state.parseError || hasOverrideErrors || validCount === 0);
+    els.fulfillCheck.disabled = Boolean(state.parseError || hasOverrideErrors || hasOverflow || validCount === 0);
   }
   if (els.confirmPublishBtn) {
     els.confirmPublishBtn.disabled = !isConfirmed || statements.length === 0;
@@ -496,6 +500,14 @@ function renderAll() {
           'div',
           'sb-trunc-banner',
           `[출력 잠김] 최근 입력 실패("${state.parseError}")로 인해 명세서 미리보기·내보내기가 잠겼습니다. 상단 배너에서 정상 입력 또는 복구를 진행하세요.`
+        )
+      );
+    } else if (hasOverflow) {
+      els.statementCard.appendChild(
+        el(
+          'div',
+          'sb-trunc-banner',
+          '[합계 안전 범위 초과로 전체 주문 확정 잠김] 안전 정수 상한을 초과한 품목이 포함되어 부분 명세서 미리보기·내보내기를 차단했습니다. 수량·단가를 수정해 주세요.'
         )
       );
     } else if (statements.length === 0) {
