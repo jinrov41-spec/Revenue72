@@ -9,6 +9,7 @@ export const MAX_PARSE_ROWS = 5000;
 export const MAX_PARSE_COLS = 64;
 export const MAX_CELL_CHARS = 4096;
 export const MAX_SAFE_QTY = 100_000_000;
+export const MAX_UNIT_PRICE = 1_000_000_000;
 
 export const REFERENCE_CATALOG = {
   '한우 등심 1kg': 42000,
@@ -151,12 +152,18 @@ export function parseDelimitedText(rawText) {
     throw new SyntaxError('닫히지 않은 따옴표(")가 있어 CSV를 해석할 수 없습니다.');
   }
 
+  if (field.length > MAX_CELL_CHARS) {
+    throw new RangeError(`셀 길이가 허용 상한(${MAX_CELL_CHARS}자)을 초과했습니다.`);
+  }
   row.push(field.trim());
   if (row.length > MAX_PARSE_COLS) {
     throw new RangeError(`열 수가 체험판 허용 상한(${MAX_PARSE_COLS}열)을 초과했습니다.`);
   }
   if (row.some((cell) => cell !== '')) {
     records.push(row);
+    if (records.length > MAX_PARSE_ROWS + 1) {
+      throw new RangeError(`행 수가 체험판 파서 상한(${MAX_PARSE_ROWS}행)을 초과했습니다.`);
+    }
   }
 
   if (records.length === 0) {
@@ -164,7 +171,10 @@ export function parseDelimitedText(rawText) {
   }
 
   const headers = records[0].map((h, idx) => h || `열 ${idx + 1}`);
-  const rows = records.slice(1).map((r) => {
+  const rows = records.slice(1).map((r, rIdx) => {
+    if (r.length > headers.length) {
+      throw new RangeError(`${rIdx + 2}행에 헤더(${headers.length}열)보다 많은 셀(${r.length}열)이 포함되어 해석을 중단했습니다.`);
+    }
     const padded = r.slice(0, headers.length);
     while (padded.length < headers.length) padded.push('');
     return padded;
@@ -193,9 +203,14 @@ export function suggestColumnMapping(headers) {
 
 function parseNumber(val) {
   if (val === null || val === undefined) return Number.NaN;
-  const cleaned = String(val).replace(/[,\s원₩$]/g, '').trim();
+  if (typeof val === 'number') return Number.isFinite(val) ? val : Number.NaN;
+  let cleaned = String(val).trim();
   if (!cleaned) return Number.NaN;
-  const n = Number(cleaned);
+  cleaned = cleaned.replace(/^(?:₩|\$)\s*/, '').replace(/\s*(?:원|₩|\$)$/, '').trim();
+  if (!cleaned || !/^-?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,4})?$/.test(cleaned)) {
+    return Number.NaN;
+  }
+  const n = Number(cleaned.replace(/,/g, ''));
   return Number.isFinite(n) ? n : Number.NaN;
 }
 
@@ -267,29 +282,45 @@ export function auditOrders(rows, mapping, options = {}) {
     if (!Number.isInteger(orderQty) || orderQty < 1 || orderQty > MAX_SAFE_QTY) {
       errors.push('발주수량 오류 (1~100,000,000 정수만 허용)');
     }
-    if (!Number.isFinite(unitPrice) || unitPrice < 0) errors.push('단가 누락 또는 음수 오류');
+    if (!Number.isFinite(unitPrice) || unitPrice < 0 || unitPrice > MAX_UNIT_PRICE) {
+      errors.push('단가 누락 또는 범위 오류 (0~10억 원)');
+    }
     if (vatMode === null) errors.push(`부가세 구분 인식 불가("${rawVat}" · 별도/포함/면세/영세만 지원)`);
 
+    const baseValid = errors.length === 0;
     const hasValidOrderQty = Number.isInteger(orderQty) && orderQty >= 1 && orderQty <= MAX_SAFE_QTY;
     const validOrderQty = hasValidOrderQty ? orderQty : 0;
 
     let shipQty = 0;
-    if (errors.length === 0) {
+    let overrideError = false;
+    let overrideRaw;
+    if (baseValid) {
       if (rowOverrideProvided(overrides, idx)) {
-        const rawOverrideShip = Number(overrides[idx].shipQty);
-        if (!Number.isInteger(rawOverrideShip) || rawOverrideShip < 0 || rawOverrideShip > MAX_SAFE_QTY) {
-          errors.push('출고수량 오류 (0~100,000,000 정수만 허용)');
-        } else if (rawOverrideShip > validOrderQty) {
-          errors.push(`출고수량(${rawOverrideShip})이 발주수량(${validOrderQty})을 초과했습니다 (체험판 차단)`);
+        const rawVal = overrides[idx].shipQty;
+        overrideRaw = String(rawVal);
+        const parsedShip = typeof rawVal === 'number' ? rawVal : parseNumber(overrideRaw);
+        if (!Number.isInteger(parsedShip) || parsedShip < 0 || parsedShip > MAX_SAFE_QTY) {
+          errors.push('출고수량 오류 (0~발주수량 정수만 허용)');
+          overrideError = true;
+        } else if (parsedShip > validOrderQty) {
+          errors.push(`출고수량(${parsedShip})이 발주수량(${validOrderQty})을 초과했습니다 (체험판 차단)`);
+          overrideError = true;
         } else {
-          shipQty = rawOverrideShip;
+          shipQty = parsedShip;
         }
       } else {
         shipQty = validOrderQty;
       }
     }
 
-    if (errors.length === 0 && item && Object.hasOwn(catalog, item)) {
+    if (baseValid && !overrideError && Number.isFinite(unitPrice)) {
+      const checkCalc = calcKrwAmounts(unitPrice, shipQty || validOrderQty, vatMode || defaultVatMode);
+      if (!Number.isSafeInteger(checkCalc.total) || !Number.isSafeInteger(checkCalc.supply)) {
+        errors.push('행 합계 금액 안전 범위 초과');
+      }
+    }
+
+    if (baseValid && item && Object.hasOwn(catalog, item)) {
       const refPrice = catalog[item];
       if (refPrice > 0) {
         const diffRatio = (unitPrice - refPrice) / refPrice;
@@ -302,7 +333,7 @@ export function auditOrders(rows, mapping, options = {}) {
     }
 
     const rowOverride = overrides[idx] || {};
-    const included = errors.length > 0 ? false : rowOverride.included !== undefined ? Boolean(rowOverride.included) : true;
+    const included = !baseValid || overrideError ? false : rowOverride.included !== undefined ? Boolean(rowOverride.included) : true;
 
     return {
       rowIndex: idx,
@@ -315,6 +346,9 @@ export function auditOrders(rows, mapping, options = {}) {
       rawPrice,
       vatMode: vatMode || defaultVatMode,
       shipQty,
+      overrideRaw,
+      baseValid,
+      overrideError,
       included,
       errors,
       warnings

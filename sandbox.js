@@ -149,6 +149,7 @@ function setViewAndStep(view, step = state.step) {
 }
 
 function loadDelimited(text, label, activeBtn = null, targetStep = 3) {
+  invalidateConfirmation();
   let parsed;
   try {
     parsed = parseDelimitedText(text);
@@ -288,15 +289,37 @@ function renderAll() {
     els.headerSavePill.classList.toggle('is-saved', state.confirmedFulfillment);
   }
 
+  const hasOverrideErrors = audit.rows.some((r) => r.overrideError);
+  const validCount = audit.rows.filter((r) => r.baseValid && !r.overrideError && r.included && r.shipQty > 0).length;
   const isConfirmed =
+    !state.parseError &&
+    !hasOverrideErrors &&
+    validCount > 0 &&
     state.confirmedFulfillment &&
     state.confirmedSignature !== '' &&
     state.confirmedSignature === currentSignature;
 
+  if (!isConfirmed && state.confirmedFulfillment) {
+    invalidateConfirmation();
+  }
+
   if (els.truncBanner) {
+    els.truncBanner.replaceChildren();
     if (state.parseError) {
       els.truncBanner.hidden = false;
-      els.truncBanner.textContent = state.parseError;
+      els.truncBanner.appendChild(
+        el('span', '', `${state.parseError} (새 입력이 실패하여 기존 주문 확정·내보내기가 잠겼습니다.) `)
+      );
+      if (state.rawRows.length > 0) {
+        const restoreBtn = el('button', 'btn btn-sm btn-ghost', '기존 주문으로 돌아가기 (재확정 필요)');
+        restoreBtn.type = 'button';
+        restoreBtn.addEventListener('click', () => {
+          state.parseError = '';
+          invalidateConfirmation();
+          renderAll();
+        });
+        els.truncBanner.appendChild(restoreBtn);
+      }
     } else if (audit.summary.truncatedCount > 0) {
       els.truncBanner.hidden = false;
       els.truncBanner.textContent =
@@ -377,24 +400,31 @@ function renderAll() {
   if (els.ffVat) els.ffVat.textContent = fmtKrw(audit.summary.totalVat);
   if (els.ffTotal) els.ffTotal.textContent = fmtKrw(audit.summary.totalAmount);
   if (els.fulfillStatusPill) {
-    els.fulfillStatusPill.textContent = state.confirmedFulfillment ? '출고 확정 완료' : '출고 확정 대기';
-    els.fulfillStatusPill.classList.toggle('is-done', state.confirmedFulfillment);
+    els.fulfillStatusPill.textContent = hasOverrideErrors
+      ? '출고 오류 수정 필요'
+      : isConfirmed
+        ? '출고 확정 완료'
+        : '출고 확정 대기';
+    els.fulfillStatusPill.classList.toggle('is-done', isConfirmed);
+  }
+  if (els.fulfillCheck) {
+    els.fulfillCheck.disabled = Boolean(state.parseError || hasOverrideErrors || validCount === 0);
   }
   if (els.confirmPublishBtn) {
-    els.confirmPublishBtn.disabled = !state.confirmedFulfillment || statements.length === 0;
+    els.confirmPublishBtn.disabled = !isConfirmed || statements.length === 0;
   }
 
   if (els.ffBody) {
     els.ffBody.replaceChildren();
-    const validRows = audit.rows.filter((r) => r.status !== 'error');
-    if (validRows.length === 0) {
+    const editableRows = audit.rows.filter((r) => r.baseValid);
+    if (editableRows.length === 0) {
       const tr = el('tr');
       const td = el('td', 'sb-empty-cell', '출고 가능한 정상/경고 행이 없습니다.');
       td.colSpan = 9;
       tr.appendChild(td);
       els.ffBody.appendChild(tr);
     } else {
-      for (const row of validRows) {
+      for (const row of editableRows) {
         const tr = el('tr');
         const itemTd = el('td');
         itemTd.appendChild(el('div', 'od-strong-cell', row.item));
@@ -405,17 +435,14 @@ function renderAll() {
 
         const shipTd = el('td', 'num');
         const shipInput = document.createElement('input');
-        shipInput.type = 'number';
-        shipInput.min = '0';
-        shipInput.max = '999999';
+        shipInput.type = 'text';
         shipInput.inputMode = 'numeric';
         shipInput.className = 'sb-qty-input';
-        shipInput.value = String(row.shipQty);
+        shipInput.value = row.overrideRaw !== undefined ? row.overrideRaw : String(row.shipQty);
         shipInput.setAttribute('aria-label', `${row.rowNumber}행 ${row.item} 실제 출고수량`);
         shipInput.addEventListener('change', () => {
-          const nextQty = Math.max(0, Math.round(Number(shipInput.value) || 0));
           const prev = state.overrides[row.rowIndex] || {};
-          state.overrides[row.rowIndex] = { ...prev, shipQty: nextQty };
+          state.overrides[row.rowIndex] = { ...prev, shipQty: shipInput.value.trim() };
           invalidateConfirmation();
           renderAll();
         });
@@ -423,15 +450,15 @@ function renderAll() {
         tr.appendChild(shipTd);
 
         tr.appendChild(el('td', 'num', row.unitPrice.toLocaleString('ko-KR')));
-        tr.appendChild(el('td', 'num', row.supply.toLocaleString('ko-KR')));
-        tr.appendChild(el('td', 'num', row.vat.toLocaleString('ko-KR')));
-        tr.appendChild(el('td', 'num od-strong-cell', row.total.toLocaleString('ko-KR')));
+        tr.appendChild(el('td', 'num', row.overrideError ? '—' : row.supply.toLocaleString('ko-KR')));
+        tr.appendChild(el('td', 'num', row.overrideError ? '—' : row.vat.toLocaleString('ko-KR')));
+        tr.appendChild(el('td', 'num od-strong-cell', row.overrideError ? '—' : row.total.toLocaleString('ko-KR')));
 
         const stateTd = el('td');
-        if (!row.included || row.shipQty === 0) {
+        if (row.overrideError) {
+          stateTd.appendChild(el('span', 'od-pill od-pill-error', row.errors[0] || '출고 입력 오류'));
+        } else if (!row.included || row.shipQty === 0) {
           stateTd.appendChild(el('span', 'od-pill od-pill-muted', '출고 제외'));
-        } else if (row.shipQty > row.orderQty) {
-          stateTd.appendChild(el('span', 'od-pill od-pill-warn', `초과 (${row.orderQty}→${row.shipQty})`));
         } else if (row.shipQty !== row.orderQty) {
           stateTd.appendChild(el('span', 'od-pill od-pill-warn', `부분 (${row.orderQty}→${row.shipQty})`));
         } else {
@@ -463,7 +490,15 @@ function renderAll() {
     els.vendorTabs.replaceChildren();
     els.statementCard.replaceChildren();
 
-    if (statements.length === 0) {
+    if (state.parseError) {
+      els.statementCard.appendChild(
+        el(
+          'div',
+          'sb-trunc-banner',
+          `[출력 잠김] 최근 입력 실패("${state.parseError}")로 인해 명세서 미리보기·내보내기가 잠겼습니다. 상단 배너에서 정상 입력 또는 복구를 진행하세요.`
+        )
+      );
+    } else if (statements.length === 0) {
       els.statementCard.appendChild(
         el('p', 'sb-empty-statement', '발행 가능한 출고 확정 품목이 없습니다. 4단계 [출고 확인]에서 출고수량을 1 이상으로 지정해 주세요.')
       );
@@ -506,6 +541,14 @@ function renderAll() {
       const metaBox = el('div', 'sb-stmt-meta');
       metaBox.appendChild(el('p', '', `확정 출고 품목 ${active.items.length}개`));
       metaBox.appendChild(el('p', '', `부가세 기준: ${active.vatModes.join(', ')}`));
+      const scopeParts = [];
+      if (audit.summary.errorCount > 0) scopeParts.push(`오류 제외 ${audit.summary.errorCount}건`);
+      const excludedManual = audit.rows.filter((r) => r.baseValid && !r.overrideError && (!r.included || r.shipQty === 0)).length;
+      if (excludedManual > 0) scopeParts.push(`출고 제외 ${excludedManual}건`);
+      if (audit.summary.truncatedCount > 0) scopeParts.push(`20행 상한 생략 ${audit.summary.truncatedCount}건`);
+      if (scopeParts.length > 0) {
+        metaBox.appendChild(el('p', '', `제외·생략 범위: ${scopeParts.join(' · ')}`));
+      }
       head.appendChild(metaBox);
       els.statementCard.appendChild(head);
 
@@ -642,6 +685,7 @@ function wireEvents() {
       const file = els.fileInput.files?.[0];
       if (!file) return;
       if (file.size > MAX_INPUT_BYTES) {
+        invalidateConfirmation();
         state.parseError = `체험판 파일 용량 상한(5MiB)을 초과했습니다 (${(file.size / (1024 * 1024)).toFixed(1)}MiB). 일부 행만 복사해 붙여넣거나 PC 정식판을 이용해 주세요.`;
         els.fileInput.value = '';
         renderAll();
@@ -659,6 +703,7 @@ function wireEvents() {
       const text = els.pasteText.value;
       if (!text.trim()) return;
       if (new TextEncoder().encode(text).byteLength > MAX_INPUT_BYTES) {
+        invalidateConfirmation();
         state.parseError = '붙여넣기 텍스트가 체험판 허용 용량(5MiB)을 초과했습니다. 20행 이하로 나눠서 붙여넣어 주세요.';
         renderAll();
         return;
@@ -678,10 +723,20 @@ function wireEvents() {
   if (els.fulfillCheck) {
     els.fulfillCheck.addEventListener('change', () => {
       if (els.fulfillCheck.checked) {
+        if (state.parseError) {
+          invalidateConfirmation();
+          renderAll();
+          return;
+        }
         const audit = auditOrders(state.rawRows, state.mapping, {
           defaultVatMode: state.defaultVatMode,
           overrides: state.overrides
         });
+        if (audit.rows.some((r) => r.overrideError)) {
+          invalidateConfirmation();
+          renderAll();
+          return;
+        }
         state.confirmedSignature = computeOrderSnapshotSignature(audit.rows, state.defaultVatMode, state.mapping);
         state.confirmedFulfillment = true;
       } else {
