@@ -6,7 +6,7 @@
 const ORDERDESK_CONFIG = {
   releaseMode: 'live', // 'pre_launch' | 'live'
   standardCheckoutUrl: 'https://ctee.kr/item/store/125127',
-  starterCheckoutUrl: 'https://ctee.kr/item/store/125127',
+  starterCheckoutUrl: '', // 프로 멀티·가이드 팩은 크티 옵션 등록 전까지 index.html 카카오 문의 링크 유지
   contactEmail: 'jinrov72@gmail.com',
   openChatUrl: 'https://open.kakao.com/o/swGMGB1i',
 };

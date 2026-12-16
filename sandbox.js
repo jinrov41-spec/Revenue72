@@ -616,18 +616,24 @@ function renderAll() {
 
   const downloadCleanHandler = () => {
     const headers = ['거래처', '품목명', '발주수량', '실제출고수량', '단가', '부가세기준', '공급가액', '부가세', '합계금액', '검수메모'];
-    const matrix = cleanRows.map((r) => [
-      r.vendor,
-      r.item,
-      r.orderQty,
-      r.shipQty,
-      r.unitPrice,
-      r.vatMode,
-      r.supply,
-      r.vat,
-      r.total,
-      r.messages.join(' | ') || '정상'
-    ]);
+    const totalInput = audit.summary.totalRows + audit.summary.truncatedCount;
+    const excludedManual = audit.rows.filter((r) => r.baseValid && !r.overrideError && (!r.included || r.shipQty === 0)).length;
+    const scopeNote = `[안내] 무료 체험판 출력 — 전체 ${totalInput}행 중 20행 상한 반영 ${audit.summary.totalRows}건 · 포함 ${cleanRows.length}건 · 오류 제외 ${audit.summary.errorCount}건 · 출고 제외 ${excludedManual}건 · 상한 생략 ${audit.summary.truncatedCount}건 (실거래 전체 확정본 용도 아님)`;
+    const matrix = [
+      ...cleanRows.map((r) => [
+        r.vendor,
+        r.item,
+        r.orderQty,
+        r.shipQty,
+        r.unitPrice,
+        r.vatMode,
+        r.supply,
+        r.vat,
+        r.total,
+        r.messages.join(' | ') || '정상'
+      ]),
+      ['안내(체험판 범위)', scopeNote, '', '', '', '', '', '', '', '실거래 전체 확정본 용도 아님']
+    ];
     triggerCsvDownload('orderdesk-trial-cleaned.csv', toCsvWithBom(headers, matrix));
   };
 
