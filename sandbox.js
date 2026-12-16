@@ -1,4 +1,5 @@
 import {
+  MAX_INPUT_BYTES,
   REFERENCE_CATALOG,
   SAMPLE_DATASETS,
   TRIAL_MAX_ROWS,
@@ -25,7 +26,8 @@ const state = {
   confirmedFulfillment: false,
   confirmedSignature: '',
   overrides: {},
-  activeVendor: ''
+  activeVendor: '',
+  parseError: ''
 };
 
 const els = {
@@ -147,7 +149,15 @@ function setViewAndStep(view, step = state.step) {
 }
 
 function loadDelimited(text, label, activeBtn = null, targetStep = 3) {
-  const parsed = parseDelimitedText(text);
+  let parsed;
+  try {
+    parsed = parseDelimitedText(text);
+  } catch (err) {
+    state.parseError = err?.message || '데이터를 해석하지 못했습니다. CSV/TSV 형식을 확인해 주세요.';
+    renderAll();
+    return false;
+  }
+  state.parseError = '';
   state.sourceLabel = label;
   state.headers = parsed.headers;
   state.rawRows = parsed.rows;
@@ -278,11 +288,19 @@ function renderAll() {
     els.headerSavePill.classList.toggle('is-saved', state.confirmedFulfillment);
   }
 
+  const isConfirmed =
+    state.confirmedFulfillment &&
+    state.confirmedSignature !== '' &&
+    state.confirmedSignature === currentSignature;
+
   if (els.truncBanner) {
-    if (audit.summary.truncatedCount > 0) {
+    if (state.parseError) {
+      els.truncBanner.hidden = false;
+      els.truncBanner.textContent = state.parseError;
+    } else if (audit.summary.truncatedCount > 0) {
       els.truncBanner.hidden = false;
       els.truncBanner.textContent =
-        `무료 브라우저 체험은 최대 ${TRIAL_MAX_ROWS}행까지 분석합니다 (나머지 ${audit.summary.truncatedCount}행 생략 · PC 정식판 무제한).`;
+        `무료 브라우저 체험은 최대 ${TRIAL_MAX_ROWS}행까지 분석합니다 (나머지 ${audit.summary.truncatedCount}행 생략 · PC 정식판 제한 없음).`;
     } else {
       els.truncBanner.hidden = true;
     }
@@ -468,9 +486,20 @@ function renderAll() {
       });
 
       const active = statements.find((s) => s.vendor === state.activeVendor) || statements[0];
+      if (!isConfirmed) {
+        els.statementCard.appendChild(
+          el(
+            'div',
+            'sb-trunc-banner',
+            '[미확정 초안 — 4단계 출고 확정 전] 아래 명세서는 미리보기 전용입니다. 정리본 CSV 다운로드는 4단계 [출고 확인]에서 확정 체크 후 활성화됩니다.'
+          )
+        );
+      }
       const head = el('div', 'sb-stmt-head');
       const titleBox = el('div');
-      titleBox.appendChild(el('span', 'sb-stmt-watermark', 'TD-TRIAL-0001 · 무료 체험 미리보기'));
+      titleBox.appendChild(
+        el('span', 'sb-stmt-watermark', isConfirmed ? 'TD-TRIAL-0001 · 출고 확정 미리보기' : 'TD-TRIAL-0001 · 미확정 초안 (확정 전)')
+      );
       titleBox.appendChild(el('h4', '', `거래명세서 · ${active.vendor} 귀하`));
       head.appendChild(titleBox);
 
@@ -507,9 +536,16 @@ function renderAll() {
       els.statementCard.appendChild(tblWrap);
 
       const foot = el('div', 'sb-stmt-totals');
-      if (active.exemptSupplySum > 0) {
-        foot.appendChild(el('div', '', `과세 공급가액 ${fmtKrw(active.taxableSupplySum)}`));
-        foot.appendChild(el('div', '', `면세 공급가액 ${fmtKrw(active.exemptSupplySum)}`));
+      if (active.exemptSupplySum > 0 || active.zeroRatedSupplySum > 0) {
+        if (active.taxableSupplySum > 0) {
+          foot.appendChild(el('div', '', `과세 공급가액 ${fmtKrw(active.taxableSupplySum)}`));
+        }
+        if (active.zeroRatedSupplySum > 0) {
+          foot.appendChild(el('div', '', `영세율 공급가액 ${fmtKrw(active.zeroRatedSupplySum)}`));
+        }
+        if (active.exemptSupplySum > 0) {
+          foot.appendChild(el('div', '', `면세 공급가액 ${fmtKrw(active.exemptSupplySum)}`));
+        }
       } else {
         foot.appendChild(el('div', '', `공급가액 ${fmtKrw(active.supplySum)}`));
       }
@@ -555,7 +591,7 @@ function renderAll() {
   };
 
   if (els.dlClean) {
-    els.dlClean.disabled = cleanRows.length === 0;
+    els.dlClean.disabled = !isConfirmed || cleanRows.length === 0;
     els.dlClean.onclick = downloadCleanHandler;
   }
   if (els.dlErrors) {
@@ -605,13 +641,10 @@ function wireEvents() {
     els.fileInput.addEventListener('change', async () => {
       const file = els.fileInput.files?.[0];
       if (!file) return;
-      const MAX_BYTES = 5 * 1024 * 1024;
-      if (file.size > MAX_BYTES) {
-        if (els.truncBanner) {
-          els.truncBanner.hidden = false;
-          els.truncBanner.textContent = `체험판 파일 용량 상한(5MB)을 초과했습니다 (${(file.size / (1024 * 1024)).toFixed(1)}MB). 일부 행만 복사해 붙여넣거나 PC 정식판을 이용해 주세요.`;
-        }
+      if (file.size > MAX_INPUT_BYTES) {
+        state.parseError = `체험판 파일 용량 상한(5MiB)을 초과했습니다 (${(file.size / (1024 * 1024)).toFixed(1)}MiB). 일부 행만 복사해 붙여넣거나 PC 정식판을 이용해 주세요.`;
         els.fileInput.value = '';
+        renderAll();
         return;
       }
       const buffer = await file.arrayBuffer();
@@ -625,6 +658,11 @@ function wireEvents() {
     els.applyPasteBtn.addEventListener('click', () => {
       const text = els.pasteText.value;
       if (!text.trim()) return;
+      if (new TextEncoder().encode(text).byteLength > MAX_INPUT_BYTES) {
+        state.parseError = '붙여넣기 텍스트가 체험판 허용 용량(5MiB)을 초과했습니다. 20행 이하로 나눠서 붙여넣어 주세요.';
+        renderAll();
+        return;
+      }
       loadDelimited(text, '직접 붙여넣기 데이터.tsv', null, 2);
     });
   }
@@ -676,7 +714,7 @@ function wireEvents() {
   [els.mapDefaultVat, els.ffVatSelect].forEach((sel) => {
     if (!sel) return;
     sel.addEventListener('change', () => {
-      state.defaultVatMode = sel.value === '포함' ? '포함' : sel.value === '면세' ? '면세' : '별도';
+      state.defaultVatMode = ['포함', '면세', '영세'].includes(sel.value) ? sel.value : '별도';
       if (els.mapDefaultVat) els.mapDefaultVat.value = state.defaultVatMode;
       if (els.ffVatSelect) els.ffVatSelect.value = state.defaultVatMode;
       invalidateConfirmation();
