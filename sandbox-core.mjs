@@ -168,6 +168,9 @@ function parseNumber(val) {
 function normalizeVatMode(rawVal, defaultMode = '별도') {
   const s = String(rawVal || '').trim().toLowerCase();
   if (!s) return defaultMode;
+  if (s.includes('면세') || s.includes('비과세') || s.includes('영세') || s.includes('exempt') || s.includes('tax-free')) {
+    return '면세';
+  }
   if (s.includes('포함') || s.includes('incl') || s === 'vat포함') return '포함';
   if (s.includes('별도') || s.includes('제외') || s.includes('excl') || s === '과세') return '별도';
   return defaultMode;
@@ -177,15 +180,21 @@ export function calcKrwAmounts(unitPrice, qty, vatMode) {
   if (!Number.isFinite(unitPrice) || !Number.isFinite(qty) || qty <= 0 || unitPrice < 0) {
     return { supply: 0, vat: 0, total: 0 };
   }
-  const roundedPrice = Math.round(unitPrice);
   const roundedQty = Math.round(qty);
+  if (roundedQty <= 0) {
+    return { supply: 0, vat: 0, total: 0 };
+  }
+  const grossUnitSum = Math.round(unitPrice * roundedQty);
+  if (vatMode === '면세') {
+    return { supply: grossUnitSum, vat: 0, total: grossUnitSum };
+  }
   if (vatMode === '포함') {
-    const total = roundedPrice * roundedQty;
+    const total = grossUnitSum;
     const supply = Math.round(total / 1.1);
     const vat = total - supply;
     return { supply, vat, total };
   }
-  const supply = roundedPrice * roundedQty;
+  const supply = grossUnitSum;
   const vat = Math.round(supply * 0.1);
   return { supply, vat, total: supply + vat };
 }
@@ -194,7 +203,7 @@ export function auditOrders(rows, mapping, options = {}) {
   const safeRows = Array.isArray(rows) ? rows : [];
   const truncatedCount = Math.max(0, safeRows.length - TRIAL_MAX_ROWS);
   const sliced = safeRows.slice(0, TRIAL_MAX_ROWS);
-  const defaultVatMode = options.defaultVatMode === '포함' ? '포함' : '별도';
+  const defaultVatMode = options.defaultVatMode === '포함' ? '포함' : options.defaultVatMode === '면세' ? '면세' : '별도';
   const catalog = options.catalog || REFERENCE_CATALOG;
   const overrides = options.overrides || {};
 
@@ -248,7 +257,7 @@ export function auditOrders(rows, mapping, options = {}) {
       item,
       orderQty: validOrderQty,
       rawQty,
-      unitPrice: Number.isFinite(unitPrice) ? Math.round(unitPrice) : 0,
+      unitPrice: Number.isFinite(unitPrice) ? unitPrice : 0,
       rawPrice,
       vatMode,
       shipQty,
@@ -268,9 +277,13 @@ export function auditOrders(rows, mapping, options = {}) {
 
     const dupKey = `${r.vendor.toLowerCase()}::${r.item.toLowerCase()}`;
     if (seenKeys.has(dupKey)) {
-      r.warnings.push(`중복 의심 품목 (${seenKeys.get(dupKey)}행과 동일 거래처·품목)`);
+      const sheetRow = seenKeys.get(dupKey) + 1;
+      r.warnings.push(`중복 의심 품목 (${sheetRow}행과 동일 거래처·품목)`);
     } else {
       seenKeys.set(dupKey, r.rowNumber);
+    }
+    if (r.shipQty > r.orderQty) {
+      r.warnings.push(`발주수량(${r.orderQty}) 초과 출고(${r.shipQty}) 확인 필요`);
     }
   }
 
@@ -355,12 +368,22 @@ export function buildVendorStatements(auditedRows) {
   }));
 }
 
-function escapeCsvCell(value) {
-  const str = String(value ?? '');
-  if (/[",\r\n]/.test(str)) {
-    return `"${str.replace(/"/g, '""')}"`;
+export function neutralizeCsvFormula(str) {
+  // Neutralize spreadsheet formula triggers even after leading spaces (keep genuine negative numbers intact unless formula-like)
+  const raw = String(str ?? '');
+  if (/^\s*-\d+(?:\.\d+)?$/.test(raw)) return raw;
+  if (/^[\t\r ]*[=+\-@\t\r]/.test(raw) || /^[\t\r]/.test(raw)) {
+    return `'${raw}`;
   }
-  return str;
+  return raw;
+}
+
+function escapeCsvCell(value) {
+  const safe = typeof value === 'number' ? String(value) : neutralizeCsvFormula(String(value ?? ''));
+  if (/[",\r\n]/.test(safe)) {
+    return `"${safe.replace(/"/g, '""')}"`;
+  }
+  return safe;
 }
 
 export function toCsvWithBom(headers, matrix) {

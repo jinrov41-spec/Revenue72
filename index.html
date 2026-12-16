@@ -85,7 +85,7 @@
           <div>
             <p class="eyebrow">실제 PC 앱과 동일한 5단계 화면 · 100% 브라우저 메모리 실행 (CSP connect-src 'none')</p>
             <h2 id="sandbox-heading" class="section-title">발주데스크 무료 브라우저 체험</h2>
-            <p class="section-sub">실제 OrderDesk v0.1.1-rc.7 화면 흐름 그대로 내장 샘플 또는 직접 올린 CSV·엑셀 복붙 데이터를 검수하고 거래명세서를 미리 확인해 보세요. (체험판 최대 20행)</p>
+            <p class="section-sub">실제 OrderDesk v0.1.1-rc.7 5단계 흐름 그대로 내장 샘플 또는 CSV·TSV·엑셀 복사 붙여넣기 데이터를 최대 20행까지 검수하고 거래명세서를 미리 확인해 보세요. (체험판은 CSV 내보내기 지원 · 정식 PC판은 XLSX/CSV 입력 및 A4 PDF/XLSX 출력 무제한 지원)</p>
           </div>
           <a href="#screens" class="btn btn-sm btn-secondary">40초 가이드 영상 보기 ↓</a>
         </div>
@@ -265,6 +265,7 @@
                         <select id="map-default-vat">
                           <option value="별도">부가세 별도 (+10%)</option>
                           <option value="포함">부가세 포함 (합계 역산)</option>
+                          <option value="면세">면세 (부가세 0원)</option>
                         </select>
                       </div>
                     </div>
@@ -349,6 +350,7 @@
                       <select id="sb-ff-vat-select">
                         <option value="별도">부가세 별도</option>
                         <option value="포함">부가세 포함</option>
+                        <option value="면세">면세 (0원)</option>
                       </select>
                     </div>
                   </div>
@@ -626,7 +628,7 @@
               <li>Windows 11 (x64) 로컬 PC 설치 (일반 NTFS 문서 폴더 권장)</li>
               <li>입력 형식: 일반 <code>.xlsx</code>, <code>.csv</code> (UTF-8 및 구형 한글 CP949/EUC-KR)</li>
               <li>거래처별 열 매핑 저장 및 동일 양식 묶음 적용</li>
-              <li>단가·부가세(별도/포함) 검수, 부분 출고·선택 출고 확정</li>
+              <li>단가·부가세(별도/포함/면세) 검수, 부분 출고·선택 출고 확정</li>
               <li>출력 형식: 거래명세서 <code>PDF</code>, 정리본 <code>XLSX</code>, 오류 <code>CSV</code></li>
               <li>로컬 SQLite DB 원클릭 백업 및 복원</li>
             </ul>
@@ -708,7 +710,7 @@
           <details>
             <summary>우리 회사 거래처 발주서 파일이 지원되는지 먼저 확인해 볼 수 있나요?</summary>
             <div class="faq-body">
-              <p>네. 상호·전화번호·실제 단가 등 민감정보를 지운 3~5행 샘플 구조나 열 이름만 문의로 알려주시면 지원 가능 여부를 솔직히 안내해 드립니다. 무료 체험 패키지 안에는 16종의 가상 실습 파일도 포함되어 있습니다.</p>
+              <p>네. 상호·전화번호·실제 단가 등 민감정보를 지운 3~5행 샘플 구조나 열 이름만 문의로 알려주시면 지원 가능 여부를 솔직히 안내해 드립니다. 무료 브라우저 체험판에서는 내장 샘플 2종을 바로 눌러보실 수 있고, 정식 패키지 안에는 16종의 가상 실습 파일도 포함되어 있습니다.</p>
             </div>
           </details>
           <details>

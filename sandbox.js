@@ -92,6 +92,11 @@ const els = {
   catalogBody: document.getElementById('sb-catalog-body')
 };
 
+function invalidateConfirmation() {
+  state.confirmedFulfillment = false;
+  if (els.fulfillCheck) els.fulfillCheck.checked = false;
+}
+
 function fmtKrw(num) {
   return `${Number(num || 0).toLocaleString('ko-KR')}원`;
 }
@@ -381,6 +386,7 @@ function renderAll() {
           const nextQty = Math.max(0, Math.round(Number(shipInput.value) || 0));
           const prev = state.overrides[row.rowIndex] || {};
           state.overrides[row.rowIndex] = { ...prev, shipQty: nextQty };
+          invalidateConfirmation();
           renderAll();
         });
         shipTd.appendChild(shipInput);
@@ -394,6 +400,8 @@ function renderAll() {
         const stateTd = el('td');
         if (!row.included || row.shipQty === 0) {
           stateTd.appendChild(el('span', 'od-pill od-pill-muted', '출고 제외'));
+        } else if (row.shipQty > row.orderQty) {
+          stateTd.appendChild(el('span', 'od-pill od-pill-warn', `초과 (${row.orderQty}→${row.shipQty})`));
         } else if (row.shipQty !== row.orderQty) {
           stateTd.appendChild(el('span', 'od-pill od-pill-warn', `부분 (${row.orderQty}→${row.shipQty})`));
         } else {
@@ -409,6 +417,7 @@ function renderAll() {
         chk.addEventListener('change', () => {
           const prev = state.overrides[row.rowIndex] || {};
           state.overrides[row.rowIndex] = { ...prev, included: chk.checked };
+          invalidateConfirmation();
           renderAll();
         });
         incTd.appendChild(chk);
@@ -579,6 +588,15 @@ function wireEvents() {
     els.fileInput.addEventListener('change', async () => {
       const file = els.fileInput.files?.[0];
       if (!file) return;
+      const MAX_BYTES = 5 * 1024 * 1024;
+      if (file.size > MAX_BYTES) {
+        if (els.truncBanner) {
+          els.truncBanner.hidden = false;
+          els.truncBanner.textContent = `체험판 파일 용량 상한(5MB)을 초과했습니다 (${(file.size / (1024 * 1024)).toFixed(1)}MB). 일부 행만 복사해 붙여넣거나 PC 정식판을 이용해 주세요.`;
+        }
+        els.fileInput.value = '';
+        return;
+      }
       const buffer = await file.arrayBuffer();
       const text = decodeFileBytes(new Uint8Array(buffer));
       loadDelimited(text, file.name, null, 2);
@@ -619,6 +637,7 @@ function wireEvents() {
     if (!selectEl) return;
     selectEl.addEventListener('change', () => {
       state.mapping[key] = Number(selectEl.value);
+      invalidateConfirmation();
       renderAll();
     });
   };
@@ -631,9 +650,10 @@ function wireEvents() {
   [els.mapDefaultVat, els.ffVatSelect].forEach((sel) => {
     if (!sel) return;
     sel.addEventListener('change', () => {
-      state.defaultVatMode = sel.value === '포함' ? '포함' : '별도';
+      state.defaultVatMode = sel.value === '포함' ? '포함' : sel.value === '면세' ? '면세' : '별도';
       if (els.mapDefaultVat) els.mapDefaultVat.value = state.defaultVatMode;
       if (els.ffVatSelect) els.ffVatSelect.value = state.defaultVatMode;
+      invalidateConfirmation();
       renderAll();
     });
   });
