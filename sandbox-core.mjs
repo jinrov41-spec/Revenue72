@@ -168,7 +168,8 @@ function parseNumber(val) {
 function normalizeVatMode(rawVal, defaultMode = '별도') {
   const s = String(rawVal || '').trim().toLowerCase();
   if (!s) return defaultMode;
-  if (s.includes('면세') || s.includes('비과세') || s.includes('영세') || s.includes('exempt') || s.includes('tax-free')) {
+  // 면세와 영세(영세율 0% 과세)는 세무상 구분되므로 면세·비과세만 면세로 정규화한다.
+  if (s.includes('면세') || s.includes('비과세') || s.includes('exempt') || s.includes('tax-free')) {
     return '면세';
   }
   if (s.includes('포함') || s.includes('incl') || s === 'vat포함') return '포함';
@@ -348,6 +349,8 @@ export function buildVendorStatements(auditedRows) {
       byVendor.set(r.vendor, {
         vendor: r.vendor,
         items: [],
+        taxableSupplySum: 0,
+        exemptSupplySum: 0,
         supplySum: 0,
         vatSum: 0,
         totalSum: 0,
@@ -356,6 +359,11 @@ export function buildVendorStatements(auditedRows) {
     }
     const group = byVendor.get(r.vendor);
     group.items.push(r);
+    if (r.vatMode === '면세') {
+      group.exemptSupplySum += r.supply;
+    } else {
+      group.taxableSupplySum += r.supply;
+    }
     group.supplySum += r.supply;
     group.vatSum += r.vat;
     group.totalSum += r.total;
@@ -368,19 +376,47 @@ export function buildVendorStatements(auditedRows) {
   }));
 }
 
+/**
+ * Deterministic input snapshot signature so any row/mapping/qty/VAT change
+ * automatically invalidates prior fulfillment confirmation.
+ */
+export function computeOrderSnapshotSignature(auditedRows, defaultVatMode, mapping) {
+  const mapSig = mapping
+    ? `${mapping.vendor},${mapping.item},${mapping.qty},${mapping.unitPrice},${mapping.vatMode}`
+    : '';
+  const rowSig = (Array.isArray(auditedRows) ? auditedRows : [])
+    .filter((r) => r.status !== 'error')
+    .map((r) => `${r.rowIndex}|${r.vendor}|${r.item}|${r.orderQty}|${r.shipQty}|${r.unitPrice}|${r.vatMode}|${r.included ? 1 : 0}`)
+    .join(';');
+  return `${defaultVatMode}::${mapSig}::${rowSig}`;
+}
+
+const UNICODE_WS_OR_INV_START_RE = /^[\u0000-\u0020\u00A0\uFEFF\u200B-\u200D\u2060\u3000]+/;
+const STRICT_NEG_NUMBER_RE = /^[ ]*-\d+(?:\.\d+)?$/;
+const EMBEDDED_NEWLINE_FORMULA_RE = /(\r?\n)([\u0000-\u0020\u00A0\uFEFF\u200B-\u200D\u2060\u3000]*[=+\-@])/g;
+
 export function neutralizeCsvFormula(str) {
-  // Neutralize spreadsheet formula triggers even after leading spaces (keep genuine negative numbers intact unless formula-like)
   const raw = String(str ?? '');
-  if (/^\s*-\d+(?:\.\d+)?$/.test(raw)) return raw;
-  if (/^[\t\r ]*[=+\-@\t\r]/.test(raw) || /^[\t\r]/.test(raw)) {
-    return `'${raw}`;
+  if (!raw) return raw;
+
+  let out = raw.replace(EMBEDDED_NEWLINE_FORMULA_RE, "$1'$2");
+  if (STRICT_NEG_NUMBER_RE.test(out)) return out;
+
+  const trimmedUnicode = out.replace(UNICODE_WS_OR_INV_START_RE, '');
+  if (/^[=+\-@]/.test(trimmedUnicode) || /^[\u0009\u000A\u000B\u000C\u000D\u00A0\uFEFF\u200B-\u200D\u2060]/.test(out)) {
+    out = `'${out}`;
   }
-  return raw;
+  return out;
 }
 
 function escapeCsvCell(value) {
-  const safe = typeof value === 'number' ? String(value) : neutralizeCsvFormula(String(value ?? ''));
-  if (/[",\r\n]/.test(safe)) {
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    return String(value);
+  }
+  const raw = String(value ?? '');
+  const safe = neutralizeCsvFormula(raw);
+  // Quote all non-numeric strings (also protects semicolon/pipe delimiters across locales)
+  if (typeof value !== 'number' || /[,;\t|"\r\n]/.test(safe)) {
     return `"${safe.replace(/"/g, '""')}"`;
   }
   return safe;

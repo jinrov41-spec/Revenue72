@@ -5,6 +5,7 @@ import {
   auditOrders,
   buildVendorStatements,
   calcKrwAmounts,
+  computeOrderSnapshotSignature,
   decodeFileBytes,
   parseDelimitedText,
   suggestColumnMapping,
@@ -22,6 +23,7 @@ const state = {
   filterStatus: 'all',
   searchQuery: '',
   confirmedFulfillment: false,
+  confirmedSignature: '',
   overrides: {},
   activeVendor: ''
 };
@@ -94,6 +96,7 @@ const els = {
 
 function invalidateConfirmation() {
   state.confirmedFulfillment = false;
+  state.confirmedSignature = '';
   if (els.fulfillCheck) els.fulfillCheck.checked = false;
 }
 
@@ -152,6 +155,7 @@ function loadDelimited(text, label, activeBtn = null, targetStep = 3) {
   state.overrides = {};
   state.activeVendor = '';
   state.confirmedFulfillment = false;
+  state.confirmedSignature = '';
   state.filterStatus = 'all';
   state.searchQuery = '';
   if (els.filterSelect) els.filterSelect.value = 'all';
@@ -259,6 +263,14 @@ function renderAll() {
     defaultVatMode: state.defaultVatMode,
     overrides: state.overrides
   });
+  const currentSignature = computeOrderSnapshotSignature(audit.rows, state.defaultVatMode, state.mapping);
+  if (state.confirmedSignature !== '' && state.confirmedSignature !== currentSignature) {
+    invalidateConfirmation();
+  } else {
+    state.confirmedFulfillment =
+      state.confirmedSignature !== '' && state.confirmedSignature === currentSignature;
+    if (els.fulfillCheck) els.fulfillCheck.checked = state.confirmedFulfillment;
+  }
   const statements = buildVendorStatements(audit.rows);
 
   if (els.headerSavePill) {
@@ -495,7 +507,12 @@ function renderAll() {
       els.statementCard.appendChild(tblWrap);
 
       const foot = el('div', 'sb-stmt-totals');
-      foot.appendChild(el('div', '', `공급가액 ${fmtKrw(active.supplySum)}`));
+      if (active.exemptSupplySum > 0) {
+        foot.appendChild(el('div', '', `과세 공급가액 ${fmtKrw(active.taxableSupplySum)}`));
+        foot.appendChild(el('div', '', `면세 공급가액 ${fmtKrw(active.exemptSupplySum)}`));
+      } else {
+        foot.appendChild(el('div', '', `공급가액 ${fmtKrw(active.supplySum)}`));
+      }
       foot.appendChild(el('div', '', `부가세 ${fmtKrw(active.vatSum)}`));
       foot.appendChild(el('div', 'is-grand', `합계 ${fmtKrw(active.totalSum)}`));
       els.statementCard.appendChild(foot);
@@ -622,7 +639,16 @@ function wireEvents() {
 
   if (els.fulfillCheck) {
     els.fulfillCheck.addEventListener('change', () => {
-      state.confirmedFulfillment = els.fulfillCheck.checked;
+      if (els.fulfillCheck.checked) {
+        const audit = auditOrders(state.rawRows, state.mapping, {
+          defaultVatMode: state.defaultVatMode,
+          overrides: state.overrides
+        });
+        state.confirmedSignature = computeOrderSnapshotSignature(audit.rows, state.defaultVatMode, state.mapping);
+        state.confirmedFulfillment = true;
+      } else {
+        invalidateConfirmation();
+      }
       renderAll();
     });
   }
