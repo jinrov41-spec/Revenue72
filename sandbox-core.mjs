@@ -315,8 +315,14 @@ export function auditOrders(rows, mapping, options = {}) {
 
     if (baseValid && !overrideError && Number.isFinite(unitPrice)) {
       const checkCalc = calcKrwAmounts(unitPrice, shipQty || validOrderQty, vatMode || defaultVatMode);
-      if (!Number.isSafeInteger(checkCalc.total) || !Number.isSafeInteger(checkCalc.supply)) {
-        errors.push('행 합계 금액 안전 범위 초과');
+      if (
+        !Number.isSafeInteger(unitPrice * (shipQty || validOrderQty)) ||
+        !Number.isSafeInteger(checkCalc.total) ||
+        !Number.isSafeInteger(checkCalc.supply) ||
+        !Number.isSafeInteger(checkCalc.vat)
+      ) {
+        errors.push('행 합계 금액 안전 정수 범위 초과');
+        overrideError = true;
       }
     }
 
@@ -391,13 +397,31 @@ export function auditOrders(rows, mapping, options = {}) {
   let totalAmount = 0;
 
   const auditedRows = parsed.map((r) => {
-    const status = r.errors.length > 0 ? 'error' : r.warnings.length > 0 ? 'warn' : 'ok';
+    let status = r.errors.length > 0 ? 'error' : r.warnings.length > 0 ? 'warn' : 'ok';
+    let { supply, vat, total } =
+      status === 'error' || !r.included ? { supply: 0, vat: 0, total: 0 } : calcKrwAmounts(r.unitPrice, r.shipQty, r.vatMode);
+
+    if (
+      status !== 'error' &&
+      r.included &&
+      (!Number.isSafeInteger(supply) ||
+        !Number.isSafeInteger(vat) ||
+        !Number.isSafeInteger(total) ||
+        !Number.isSafeInteger(totalSupply + supply) ||
+        !Number.isSafeInteger(totalVat + vat) ||
+        !Number.isSafeInteger(totalAmount + total))
+    ) {
+      r.errors.push('누적 합계 금액 안전 정수 범위 초과');
+      r.included = false;
+      status = 'error';
+      supply = 0;
+      vat = 0;
+      total = 0;
+    }
+
     if (status === 'error') errorCount += 1;
     else if (status === 'warn') warnCount += 1;
     else okCount += 1;
-
-    const { supply, vat, total } =
-      status === 'error' || !r.included ? { supply: 0, vat: 0, total: 0 } : calcKrwAmounts(r.unitPrice, r.shipQty, r.vatMode);
 
     totalSupply += supply;
     totalVat += vat;
@@ -452,11 +476,27 @@ export function buildVendorStatements(auditedRows) {
     const group = byVendor.get(r.vendor);
     group.items.push(r);
     if (r.vatMode === '면세') {
+      if (!Number.isSafeInteger(group.exemptSupplySum + r.supply)) {
+        throw new RangeError('거래처 면세 공급가액 안전 정수 범위 초과');
+      }
       group.exemptSupplySum += r.supply;
     } else if (r.vatMode === '영세') {
+      if (!Number.isSafeInteger(group.zeroRatedSupplySum + r.supply)) {
+        throw new RangeError('거래처 영세율 공급가액 안전 정수 범위 초과');
+      }
       group.zeroRatedSupplySum += r.supply;
     } else {
+      if (!Number.isSafeInteger(group.taxableSupplySum + r.supply)) {
+        throw new RangeError('거래처 과세 공급가액 안전 정수 범위 초과');
+      }
       group.taxableSupplySum += r.supply;
+    }
+    if (
+      !Number.isSafeInteger(group.supplySum + r.supply) ||
+      !Number.isSafeInteger(group.vatSum + r.vat) ||
+      !Number.isSafeInteger(group.totalSum + r.total)
+    ) {
+      throw new RangeError('거래처 합계 금액 안전 정수 범위 초과');
     }
     group.supplySum += r.supply;
     group.vatSum += r.vat;
