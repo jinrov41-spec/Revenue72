@@ -325,7 +325,7 @@ function renderAll() {
     } else if (audit.summary.truncatedCount > 0) {
       els.truncBanner.hidden = false;
       els.truncBanner.textContent =
-        `무료 브라우저 체험은 최대 ${TRIAL_MAX_ROWS}행까지 분석합니다 (나머지 ${audit.summary.truncatedCount}행 생략 · PC 정식판 제한 없음).`;
+        `무료 브라우저 체험은 최대 ${TRIAL_MAX_ROWS}행까지 분석합니다 (나머지 ${audit.summary.truncatedCount}행은 분석하지 않습니다).`;
     } else {
       els.truncBanner.hidden = true;
     }
@@ -704,7 +704,7 @@ function wireEvents() {
       if (!file) return;
       if (file.size > MAX_INPUT_BYTES) {
         invalidateConfirmation();
-        state.parseError = `체험판 파일 용량 상한(5MiB)을 초과했습니다 (${(file.size / (1024 * 1024)).toFixed(1)}MiB). 일부 행만 복사해 붙여넣거나 PC 정식판을 이용해 주세요.`;
+        state.parseError = `체험판 파일 용량 상한(5MiB)을 초과했습니다 (${(file.size / (1024 * 1024)).toFixed(1)}MiB). 민감정보를 덜어 낸 일부 행을 복사해 붙여넣어 주세요.`;
         els.fileInput.value = '';
         renderAll();
         return;

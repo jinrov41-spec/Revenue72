@@ -23,7 +23,7 @@
         <img src="assets/orderdesk-icon.png" alt="" width="34" height="34" class="brand-logo">
         <span class="brand-text">
           <strong>발주데스크</strong>
-          <small>OrderDesk v0.1.1-rc.7</small>
+          <small>OrderDesk · 발주·출고 정리</small>
         </span>
       </a>
 
@@ -39,7 +39,7 @@
         </ul>
       </nav>
 
-      <a href="https://ctee.kr/item/store/125127" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-primary nav-cta">바로 구매 (99,000원)</a>
+      <a href="https://ctee.kr/item/store/125127" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-primary nav-cta">크티 상품 보기</a>
     </div>
   </header>
 
@@ -57,7 +57,7 @@
 
           <div class="hero-actions">
             <a href="#sandbox" class="btn btn-primary">브라우저 무료 체험 해보기</a>
-            <a href="https://ctee.kr/item/store/125127" target="_blank" rel="noopener noreferrer" class="btn btn-secondary" data-cta="primary">PC 정식판 구매 (99,000원)</a>
+            <a href="https://ctee.kr/item/store/125127" target="_blank" rel="noopener noreferrer" class="btn btn-secondary" data-cta="primary">Windows 설치판 구성 확인</a>
             <a href="https://open.kakao.com/o/swGMGB1i" target="_blank" rel="noopener noreferrer" class="btn btn-secondary">1:1 카카오톡 양식 문의</a>
           </div>
 
@@ -83,14 +83,14 @@
       <div class="container">
         <div class="sandbox-head">
           <div>
-            <p class="eyebrow">실제 PC 앱과 동일한 5단계 화면 · 100% 브라우저 메모리 실행 (CSP connect-src 'none')</p>
+            <p class="eyebrow">가상 발주서로 연습 · 파일은 브라우저 안에서 처리</p>
             <h2 id="sandbox-heading" class="section-title">발주데스크 무료 브라우저 체험</h2>
-            <p class="section-sub">실제 OrderDesk v0.1.1-rc.7 5단계 흐름 그대로 내장 샘플 또는 CSV·TSV·엑셀 복사 붙여넣기 데이터를 최대 20행까지 검수하고 거래명세서를 미리 확인해 보세요. (웹 체험판은 CSV만 내보낼 수 있으며, A4 거래명세서 PDF와 정리 XLSX 발행은 Windows PC 정식판에서 지원합니다.)</p>
+            <p class="section-sub">샘플 발주서로 열 연결부터 출고 확인까지 연습해 보세요. CSV·TSV나 엑셀에서 복사한 데이터는 최대 5 MiB까지 넣을 수 있으며 처음 20행만 검수합니다. 웹에서는 명세서 미리보기와 체험용 CSV를 제공하며, 실제 거래의 확정본으로 쓰지 마세요.</p>
           </div>
           <a href="#screens" class="btn btn-sm btn-secondary">40초 가이드 영상 보기 ↓</a>
         </div>
 
-        <!-- OrderDesk RC7 Faithful App Chrome -->
+        <!-- Browser-only practice workflow -->
         <div class="od-app-frame">
           <div class="od-topbar">
             <div class="od-brand-slot">
@@ -155,7 +155,7 @@
                     </div>
                   </div>
                   <div class="od-dash-cards">
-                    <div class="od-dash-kpi"><span>확정 출고 합계</span><strong id="sb-dash-total">0원</strong></div>
+                    <div class="od-dash-kpi"><span>검수 대상 예상 합계</span><strong id="sb-dash-total">0원</strong></div>
                     <div class="od-dash-kpi is-ok"><span>정상 행</span><strong id="sb-dash-ok">0건</strong></div>
                     <div class="od-dash-kpi is-warn"><span>경고 행</span><strong id="sb-dash-warn">0건</strong></div>
                     <div class="od-dash-kpi is-err"><span>발행 차단</span><strong id="sb-dash-error">0건</strong></div>
@@ -187,7 +187,7 @@
                   <div class="od-stage-head">
                     <div>
                       <h3>이력·백업 (PC 정식판 기능 안내)</h3>
-                      <p class="od-stage-sub">브라우저 체험에서는 DB를 디스크에 남기지 않으며, Windows 11 PC 정식판에서 SQLite 발행 이력과 원클릭 백업·복원을 지원합니다.</p>
+                      <p class="od-stage-sub">브라우저 체험은 작업 이력이나 백업 파일을 자동으로 남기지 않습니다. Windows 설치판은 로컬 발행 이력과 백업·복원을 지원합니다.</p>
                     </div>
                   </div>
                 </div>
@@ -202,7 +202,7 @@
                       <h3>1. 발주서 파일 가져오기</h3>
                       <p class="od-stage-sub">내장 샘플, 로컬 CSV/TSV 파일 또는 엑셀 복사·붙여넣기로 바로 시작하세요.</p>
                     </div>
-                    <button type="button" id="sb-goto-step2" class="btn btn-sm btn-primary">시트·열 연결로 →</button>
+                    <button type="button" id="sb-goto-step2" class="btn btn-sm btn-primary">열 연결로 →</button>
                   </div>
                   <div class="od-import-grid">
                     <div class="od-import-box">
@@ -225,7 +225,7 @@
                 <div class="od-stage-card" data-sb-step-panel="2" hidden>
                   <div class="od-stage-head">
                     <div>
-                      <h3>시트와 데이터 영역 확인 · 발주 열 연결</h3>
+                      <h3>열 미리보기와 발주 항목 연결</h3>
                       <p id="sb-raw-summary" class="od-stage-sub">원본 미리보기 · 체험판 상한 20행</p>
                     </div>
                     <button type="button" id="sb-apply-review-btn" class="btn btn-sm btn-primary">미리보기 확인·검수 시작</button>
@@ -406,11 +406,11 @@
 
                   <div class="od-export-bar">
                     <div class="od-head-actions">
-                      <button type="button" id="sb-dl-clean" class="btn btn-sm btn-primary">정리본 CSV 다운로드 (Excel 한글 호환)</button>
+                      <button type="button" id="sb-dl-clean" class="btn btn-sm btn-primary">체험용 정리 CSV 저장</button>
                       <button type="button" id="sb-dl-errors" class="btn btn-sm btn-secondary">오류 보고서 CSV 저장</button>
                     </div>
                     <div class="od-upgrade-inline">
-                      <span>Windows 11 PC 정식판 (99,000원): 거래처별 열 매핑을 저장해 다음 발주서에도 재사용 · <code>.xlsx</code> 직접 열기 · A4 거래명세서 PDF 일괄 발행</span>
+                      <span>Windows 11 x64 설치판: <code>.xlsx</code> 직접 열기, 열 연결 저장, 거래명세서 PDF·정리 XLSX 출력</span>
                       <a href="https://ctee.kr/item/store/125127" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-primary" data-tier="standard" data-action="inquire">크티에서 스탠다드 보기</a>
                     </div>
                   </div>
@@ -479,7 +479,7 @@
     <section id="screens" class="screens-section" aria-labelledby="screens-heading">
       <div class="container">
         <h2 id="screens-heading" class="section-title">실제 프로그램 화면 미리보기</h2>
-        <p class="section-sub">디자인 목업이 아닌 OrderDesk v0.1.1-rc.7 실제 빌드 실행 화면과 40초 실전 가이드 영상입니다.</p>
+        <p class="section-sub">Windows PC 앱의 기본 흐름을 보여 주는 RC7 실제 실행 화면과 가이드 영상입니다. 지금 검증한 RC10과 화면 모양은 일부 다를 수 있습니다.</p>
 
         <figure class="guide-video-card">
           <div class="guide-video-head">
@@ -631,6 +631,7 @@
               <li>입력 형식: 일반 <code>.xlsx</code>, <code>.csv</code> (UTF-8 및 구형 한글 CP949/EUC-KR)</li>
               <li>거래처별 열 매핑 저장 및 동일 양식 묶음 적용</li>
               <li>단가·부가세(별도/포함/면세) 검수, 부분 출고·선택 출고 확정</li>
+              <li>RC10 설치판 가져오기 한도: 파일당 20 MiB · 한 번에 50개/합계 50 MiB · 최대 30,000행</li>
               <li>출력 형식: 거래명세서 <code>PDF</code>, 정리본 <code>XLSX</code>, 오류 <code>CSV</code></li>
               <li>로컬 SQLite DB 원클릭 백업 및 복원</li>
             </ul>
@@ -652,10 +653,11 @@
         <aside class="notice-box" aria-labelledby="smartscreen-heading">
           <h3 id="smartscreen-heading">미서명 설치 파일(SmartScreen) 및 무결성 안내</h3>
           <p>
-            초기 버전(<code>0.1.1-rc.7</code>)은 유료 EV 코드 서명 인증서가 적용되지 않은 빌드입니다.
-            Windows에서 최초 실행 시 'Windows의 PC 보호(SmartScreen)' 경고가 표시될 수 있으며,
-            공식 안내되는 <strong>SHA-256 해시값</strong> 대조 후 실행하실 수 있습니다.
-            Windows 11 x64 실기기 설치·실행 및 Microsoft Excel 열기 검증을 완료했습니다.
+            검증한 RC10 설치 파일(<code>0.1.1-rc.10</code>)은 미서명입니다. Windows에서
+            SmartScreen 안내가 나타날 수 있습니다. 먼저 공식 크티 주문에서 받은 파일인지 확인하고
+            <strong>SHA-256</strong>을 상품 설명이나 판매자 안내와 대조하세요. 해시가 없거나 다르고, 보안 정책으로
+            실행을 막는다면 진행하지 마세요. Windows 11 x64에서 PDF·XLSX 생성은 확인했지만,
+            이 파일의 Excel 데스크톱 열기·인쇄는 확인하지 않았습니다.
           </p>
         </aside>
       </div>
@@ -664,7 +666,7 @@
     <section id="pricing" class="pricing-section" aria-labelledby="pricing-heading">
       <div class="container">
         <h2 id="pricing-heading" class="section-title">가격 및 구성 (월 구독료 없는 1회 결제)</h2>
-        <p class="section-sub" id="release-status-banner">Windows 11 x64 및 Microsoft Excel 실기기 검증 완료(v0.1.1-rc.7) · 크티(CTEE) 카드결제로 바로 구매하실 수 있습니다.</p>
+        <p class="section-sub" id="release-status-banner">RC10은 Windows 11 x64 현재 사용자 설치·수동 업데이트·제거와 가상 발주서 PDF·XLSX 출력을 확인했습니다. 구매 전 크티에서 판매 중인 구성과 첨부 파일을 확인해 주세요.</p>
 
         <div class="card-grid cols-2 pricing-grid">
           <article class="price-card">
@@ -677,9 +679,9 @@
               <li>거래처 양식 매핑 무제한 저장</li>
               <li>기준표 가져오기·단가/부가세 검수·부분 출고</li>
               <li>거래명세서 PDF·정리 XLSX·오류 CSV 출력</li>
-              <li>빠른 시작 가이드 PDF (12쪽) · 상세 가이드 PDF (53쪽) · 실습용 샘플 16종</li>
+              <li>RC10 준비 구성: 시작 가이드·상세 도움말 · 가상 실습 XLSX 3개 · 명세서 PDF 예시 · 오픈소스 고지 및 재조립 자료</li>
             </ul>
-            <a href="https://ctee.kr/item/store/125127" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-block" data-tier="standard" data-action="inquire">크티(125127)에서 스탠다드 구매 (99,000원)</a>
+            <a href="https://ctee.kr/item/store/125127" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-block" data-tier="standard" data-action="inquire">크티에서 스탠다드 구성 확인</a>
           </article>
 
           <article class="price-card featured">
@@ -699,7 +701,7 @@
         </div>
 
         <p class="policy-footnote">
-          <strong>납품·환불 안내:</strong> 스탠다드는 크티 결제 후 바로 ZIP 파일을 다운로드할 수 있습니다.
+          <strong>납품·환불 안내:</strong> 구매 전 크티 상품에서 제공 파일과 다운로드 방법을 확인해 주세요.
           파일 수령 전 100% 환불 가능하며, 수령 후에는 단순 변심 환불이 제한되나 지원 환경에서 제품 자체 결함으로 정상 작동이 불가하고 48시간 내 해결되지 않을 경우 구매 후 7일 이내 전액 환불합니다.
         </p>
       </div>
@@ -712,7 +714,7 @@
           <details>
             <summary>우리 회사 거래처 발주서 파일이 지원되는지 먼저 확인해 볼 수 있나요?</summary>
             <div class="faq-body">
-              <p>네. 상호·전화번호·실제 단가 등 민감정보를 지운 3~5행 샘플 구조나 열 이름만 문의로 알려주시면 지원 가능 여부를 솔직히 안내해 드립니다. 무료 브라우저 체험판에서는 내장 샘플 2종을 바로 눌러보실 수 있고, 정식 패키지 안에는 16종의 가상 실습 파일도 포함되어 있습니다.</p>
+              <p>네. 상호·전화번호·실제 단가 등 민감정보를 지운 3~5행 샘플 구조나 열 이름만 문의로 알려주시면 지원 가능 여부를 솔직히 안내해 드립니다. 무료 브라우저 체험판에서는 내장 샘플 2종을 바로 눌러보실 수 있고, 준비된 RC10 구성에는 가상 실습용 XLSX 3개와 명세서 PDF 예시가 있습니다.</p>
             </div>
           </details>
           <details>
@@ -745,7 +747,7 @@
         <p class="footer-meta">1:1 문의: <a href="https://open.kakao.com/o/swGMGB1i" target="_blank" rel="noopener noreferrer" class="footer-link">카카오톡 오픈프로필</a> · 이메일 <a href="mailto:jinrov72@gmail.com?subject=%5B%EB%B0%9C%EC%A3%BC%EB%8D%B0%EC%8A%A4%ED%81%AC%20%EB%AC%B8%EC%9D%98%5D" class="footer-link">jinrov72@gmail.com</a> (제목에 <code>[발주데스크 문의]</code> 기재 부탁드립니다)</p>
         <p class="footer-meta">개인정보처리방침: 본 프로그램은 로컬 PC에서만 데이터를 처리하며 외부로 전송하지 않습니다. 문의 시 제공하신 연락처는 안내 목적 외 사용하지 않습니다.</p>
       </div>
-      <p class="footer-ver">기준 버전: 0.1.1-rc.7 · Windows 11 실기기 검증 완료</p>
+      <p class="footer-ver">Windows 11 x64 검증 기준: 0.1.1-rc.10</p>
     </div>
   </footer>
 
