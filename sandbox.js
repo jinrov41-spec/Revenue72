@@ -102,6 +102,14 @@ function invalidateConfirmation() {
   if (els.fulfillCheck) els.fulfillCheck.checked = false;
 }
 
+function labelCompactRow(row, labels) {
+  row.setAttribute('role', 'row');
+  Array.from(row.children).forEach((cell, index) => {
+    cell.setAttribute('role', 'cell');
+    if (labels) cell.dataset.label = labels[index];
+  });
+}
+
 function fmtKrw(num) {
   return `${Number(num || 0).toLocaleString('ko-KR')}원`;
 }
@@ -140,12 +148,23 @@ function syncMappingSelects() {
   if (els.ffVatSelect) els.ffVatSelect.value = state.defaultVatMode;
 }
 
+function focusActiveHeading() {
+  const active = els.viewPanels.find(panel => !panel.hidden);
+  const heading = active?.querySelector(state.view === 'workspace' ? '[data-sb-step-panel]:not([hidden]) h3' : 'h3');
+  if (!heading) return;
+  heading.tabIndex = -1;
+  heading.focus({ preventScroll: true });
+  heading.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+}
+
 function setViewAndStep(view, step = state.step) {
+  const moved = state.view !== view || (view === 'workspace' && step !== state.step);
   state.view = view;
   if (view === 'workspace') {
     state.step = step;
   }
   renderAll();
+  if (moved) focusActiveHeading();
 }
 
 function loadDelimited(text, label, activeBtn = null, targetStep = 3) {
@@ -181,6 +200,9 @@ function loadDelimited(text, label, activeBtn = null, targetStep = 3) {
     els.step1Messy.classList.toggle('is-active', activeBtn === 'messy');
     els.step1Clean.classList.toggle('is-active', activeBtn === 'clean');
   }
+  [els.sampleMessy, els.sampleClean, els.step1Messy, els.step1Clean].forEach(btn => {
+    if (btn) btn.setAttribute('aria-pressed', String(btn.classList.contains('is-active')));
+  });
 
   state.view = 'workspace';
   state.step = targetStep;
@@ -254,6 +276,8 @@ function renderAll() {
   els.navBtns.forEach((btn) => {
     const isActive = btn.getAttribute('data-sb-view') === state.view;
     btn.classList.toggle('is-active', isActive);
+    if (isActive) btn.setAttribute('aria-current', 'true');
+    else btn.removeAttribute('aria-current');
   });
   els.viewPanels.forEach((panel) => {
     panel.hidden = panel.getAttribute('data-sb-view-panel') !== state.view;
@@ -263,7 +287,10 @@ function renderAll() {
   }
   els.stepperBtns.forEach((btn) => {
     const stepNum = Number(btn.getAttribute('data-sb-step'));
-    btn.classList.toggle('is-active', state.view === 'workspace' && stepNum === state.step);
+    const active = state.view === 'workspace' && stepNum === state.step;
+    btn.classList.toggle('is-active', active);
+    if (active) btn.setAttribute('aria-current', 'step');
+    else btn.removeAttribute('aria-current');
     btn.classList.toggle('is-complete', state.view === 'workspace' && stepNum < state.step);
   });
   els.stepPanels.forEach((panel) => {
@@ -285,7 +312,7 @@ function renderAll() {
   const statements = buildVendorStatements(audit.rows);
 
   if (els.headerSavePill) {
-    els.headerSavePill.textContent = state.confirmedFulfillment ? '출고 확정됨' : '저장되지 않음 (체험)';
+    els.headerSavePill.textContent = state.confirmedFulfillment ? '출고 확인 완료 · 체험' : '확정 전 · 체험';
     els.headerSavePill.classList.toggle('is-saved', state.confirmedFulfillment);
   }
 
@@ -364,6 +391,7 @@ function renderAll() {
       const td = el('td', 'sb-empty-cell', '조건에 맞는 검수 행이 없습니다.');
       td.colSpan = 7;
       tr.appendChild(td);
+      labelCompactRow(tr);
       els.reviewBody.appendChild(tr);
     } else {
       for (const row of filtered) {
@@ -392,6 +420,7 @@ function renderAll() {
           )
         );
         tr.appendChild(msgTd);
+        labelCompactRow(tr, ['확인 상태', '거래처', '품목', '발주수량', '단가', '주문 금액', '검수 사유']);
         els.reviewBody.appendChild(tr);
       }
     }
@@ -426,6 +455,7 @@ function renderAll() {
       const td = el('td', 'sb-empty-cell', '출고 가능한 정상/경고 행이 없습니다.');
       td.colSpan = 9;
       tr.appendChild(td);
+      labelCompactRow(tr);
       els.ffBody.appendChild(tr);
     } else {
       for (const row of editableRows) {
@@ -483,7 +513,7 @@ function renderAll() {
         });
         incTd.appendChild(chk);
         tr.appendChild(incTd);
-
+        labelCompactRow(tr, ['품목 · 거래처', '발주수량', '출고수량', '단가', '공급가액', '부가세', '합계', '출고 상태', '명세서에 포함']);
         els.ffBody.appendChild(tr);
       }
     }
@@ -519,15 +549,17 @@ function renderAll() {
         state.activeVendor = statements[0].vendor;
       }
 
-      statements.forEach((st) => {
+      statements.forEach((st, index) => {
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = `sb-vendor-tab ${st.vendor === state.activeVendor ? 'is-active' : ''}`;
         btn.appendChild(el('span', '', st.vendor));
-        btn.appendChild(el('span', 'od-pill od-pill-ok', `${st.items.length}건 · CSV 준비`));
+        btn.setAttribute('aria-pressed', String(st.vendor === state.activeVendor));
+        btn.appendChild(el('span', 'od-pill od-pill-ok', `${st.items.length}건 · ${isConfirmed ? 'CSV 가능' : '미리보기'}`));
         btn.addEventListener('click', () => {
           state.activeVendor = st.vendor;
           renderAll();
+          els.vendorTabs.children[index]?.focus({ preventScroll: true });
         });
         els.vendorTabs.appendChild(btn);
       });
@@ -551,7 +583,7 @@ function renderAll() {
       head.appendChild(titleBox);
 
       const metaBox = el('div', 'sb-stmt-meta');
-      metaBox.appendChild(el('p', '', `확정 출고 품목 ${active.items.length}개`));
+      metaBox.appendChild(el('p', '', `${isConfirmed ? '확정된' : '예상'} 출고 품목 ${active.items.length}개`));
       metaBox.appendChild(el('p', '', `부가세 기준: ${active.vatModes.join(', ')}`));
       const scopeParts = [];
       if (audit.summary.errorCount > 0) scopeParts.push(`오류 제외 ${audit.summary.errorCount}건`);
@@ -564,17 +596,26 @@ function renderAll() {
       head.appendChild(metaBox);
       els.statementCard.appendChild(head);
 
-      const tblWrap = el('div', 'sb-stmt-table-wrap');
-      const tbl = el('table', 'sb-stmt-table');
+      const tblWrap = el('div', 'sb-stmt-table-wrap trial-adaptive-wrap');
+      const tbl = el('table', 'sb-stmt-table trial-adaptive-table trial-statement-table');
+      tbl.setAttribute('role', 'table');
+      tbl.setAttribute('aria-label', '연습용 거래명세서 품목');
       const thead = el('thead');
+      thead.setAttribute('role', 'rowgroup');
       const htr = el('tr');
-      for (const colName of ['품목명', '발주', '출고', '단가', '공급가액', '부가세', '합계']) {
-        htr.appendChild(el('th', '', colName));
+      htr.setAttribute('role', 'row');
+      const resultLabels = ['품목명', '발주', '출고', '단가', '공급가액', '부가세', '합계'];
+      for (const colName of resultLabels) {
+        const th = el('th', '', colName);
+        th.setAttribute('role', 'columnheader');
+        th.scope = 'col';
+        htr.appendChild(th);
       }
       thead.appendChild(htr);
       tbl.appendChild(thead);
 
       const tbody = el('tbody');
+      tbody.setAttribute('role', 'rowgroup');
       for (const item of active.items) {
         const itr = el('tr');
         itr.appendChild(el('td', '', item.item));
@@ -584,6 +625,7 @@ function renderAll() {
         itr.appendChild(el('td', 'num', fmtKrw(item.supply)));
         itr.appendChild(el('td', 'num', fmtKrw(item.vat)));
         itr.appendChild(el('td', 'num', fmtKrw(item.total)));
+        labelCompactRow(itr, resultLabels);
         tbody.appendChild(itr);
       }
       tbl.appendChild(tbody);
@@ -680,16 +722,16 @@ function wireEvents() {
 
   [els.sampleMessy, els.step1Messy].forEach((btn) => {
     if (!btn) return;
-    btn.addEventListener('click', () =>
-      loadDelimited(SAMPLE_DATASETS.messy.csv, '샘플 A · 오류연습.csv', 'messy', btn === els.step1Messy ? 2 : 3)
-    );
+    btn.addEventListener('click', () => {
+      if (loadDelimited(SAMPLE_DATASETS.messy.csv, '샘플 A · 오류연습.csv', 'messy', btn === els.step1Messy ? 2 : 3) !== false) focusActiveHeading();
+    });
   });
 
   [els.sampleClean, els.step1Clean].forEach((btn) => {
     if (!btn) return;
-    btn.addEventListener('click', () =>
-      loadDelimited(SAMPLE_DATASETS.clean.csv, '샘플 B · 기본발주.csv', 'clean', btn === els.step1Clean ? 2 : 3)
-    );
+    btn.addEventListener('click', () => {
+      if (loadDelimited(SAMPLE_DATASETS.clean.csv, '샘플 B · 기본발주.csv', 'clean', btn === els.step1Clean ? 2 : 3) !== false) focusActiveHeading();
+    });
   });
 
   [els.uploadBtn, els.step1UploadBtn].forEach((btn) => {
@@ -726,7 +768,7 @@ function wireEvents() {
         renderAll();
         return;
       }
-      loadDelimited(text, '직접 붙여넣기 데이터.tsv', null, 2);
+      if (loadDelimited(text, '직접 붙여넣기 데이터.tsv', null, 2) !== false) focusActiveHeading();
     });
   }
 
